@@ -27,8 +27,33 @@ Guia para quem quer entender ou mexer no código. Para usar, o [README](../READM
 3. `think: true/false` só é enviado quando o modelo tem a capacidade `thinking`.
 4. A API do Ollama não guarda estado: a página **reenvia o histórico** a cada pergunta. O medidor `~N / num_ctx tok` estima quanto do contexto isso ocupa.
 
+## Desempenho: por que o começo da conversa nunca muda
+Só na CPU, o Ollama processa a entrada a ~25 tokens/s. Por isso, **reaproveitar o cache** é o que mais pesa no tempo de resposta. Ele reaproveita tudo o que é **igual ao pedido anterior, desde o começo**. Medido com o gemma4:e2b num Ryzen 7 3700U:
+
+| Situação | Tempo para começar a responder (~1.800 tokens de conversa) |
+|---|---|
+| Conversa só cresceu no fim (cache aproveitado) | **0,7 s** |
+| Algo mudou no começo (ex.: a hora no prompt do sistema) | **76 s**, reprocessa tudo |
+| `num_ctx` diferente do pedido anterior | **84 s**, recarrega o modelo e reprocessa tudo |
+
+Com o gemma4 (que usa janela deslizante em parte das camadas), **qualquer troca no meio** da conversa já obriga a reprocessar tudo. Só "crescer no fim" é garantido. Por isso a página segue estas regras:
+1. **Prompt do sistema fixo:** persona + **data do dia**, sem a hora e sem instruções de ferramenta.
+2. **Cada pergunta é guardada exatamente como foi enviada** (`m.sent`, com o lembrete da persona e, se 🌐 estava ligado, as instruções de busca e a hora no fim). Nas próximas perguntas ela é reenviada igual.
+3. **A busca só acrescenta no fim:** pergunta (+ instruções) → `BUSCAR: …` do modelo → resultados → resposta. O pedido de busca e os resultados ficam guardados junto da resposta (`m.pre`) e são reenviados iguais depois. Bônus: o modelo lembra dos resultados nas perguntas seguintes ("e quanto dá 100 dólares?" responde sem buscar de novo).
+4. **O histórico é cortado em blocos:** cada conversa guarda onde o envio começa (`chat.inicio`). Quando passa do limite de mensagens ou caracteres, corta de uma vez até ~60% do limite, e esse começo fica parado por várias perguntas. Em 30 perguntas, o começo muda 4 a 9 vezes, em vez de toda vez.
+5. **O agente usa o mesmo `num_ctx` do chat** (`0` = igual ao chat), para não recarregar o modelo ao alternar.
+
+Resultado medido: numa conversa de 3 perguntas, a 2ª e a 3ª processaram só o que era novo (2,3 s em vez de ~25 s). Com 🌐 ligado, as perguntas seguintes a uma busca processaram só ~220 tokens novos, em vez da conversa inteira.
+
+**O que ainda custa tempo (e como reduzir):**
+- A **primeira mensagem** de cada conversa processa o prompt da persona inteiro. Personas longas (ex.: o Cleyvison, ~660 tokens) demoram mais nessa primeira vez.
+- Com 🌐 ligado, cada pergunta leva as instruções de busca (~140 tokens). Cada busca acrescenta os resultados (~400–600 tokens). Para diminuir, baixe **Resultados por busca** e **Caracteres por resultado** em ⚙ → Internet.
+- **Trocar de conversa, de persona ou de modelo** perde o cache (o Ollama guarda uma conversa por vez).
+- **Pensar** gera muitos tokens antes da resposta: deixe desligado quando não precisar.
+- Ajustes do Ollama testados nesta CPU (`num_thread`, `num_batch`) não aceleraram nada e ainda obrigaram a recarregar o modelo. Os padrões já são os melhores.
+
 ## Pesquisa na internet (🌐)
-O prompt ensina o modelo a escrever `BUSCAR: termo`. A página detecta esse marcador, chama `POST /api/search` e faz uma segunda chamada **sem** as instruções de ferramenta, com os resultados e a pergunta original repetida. Modelos pequenos respondem muito melhor assim. A opção "forçar busca" pesquisa antes mesmo da primeira resposta.
+As instruções vão no **fim da pergunta** (não no prompt do sistema) e ensinam o modelo a escrever `BUSCAR: termo`. A página detecta esse marcador, chama `POST /api/search` e acrescenta os resultados no fim da conversa, junto com a pergunta original repetida (modelos pequenos perdem o fio sem isso) e um aviso para não dizer "não tenho acesso à internet". Depois pede a resposta. A opção "forçar busca" pesquisa antes mesmo da primeira resposta.
 
 ## Modo agente (🧠)
 `chat_ollama_agente.py` usa `create_deep_agent` (deepagents, sobre LangChain/LangGraph) com `ChatOllama`:

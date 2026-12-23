@@ -93,6 +93,13 @@ O modo agente pede um modelo bom em seguir instruções: `gemma4:e4b` ou maior.
 
 ---
 
+## Dicas de desempenho
+- **Continue na mesma conversa.** O Ollama reaproveita o que já processou, e as perguntas seguintes começam em segundos. Trocar de conversa, persona ou modelo faz ele processar tudo de novo.
+- **A 1ª mensagem de cada conversa é a mais lenta**, porque processa o prompt da persona.
+- **🌐 e Pensar custam tempo:** ligue só quando precisar.
+- **Use um modelo menor** (`gemma4:e2b`) num notebook sem placa de vídeo.
+- Detalhes e medições em [docs/COMO-FUNCIONA.md](docs/COMO-FUNCIONA.md#desempenho-por-que-o-começo-da-conversa-nunca-muda).
+
 ## Estrutura do projeto
 
 ```
