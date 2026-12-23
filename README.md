@@ -22,7 +22,7 @@ Um chat no navegador, com cara de Claude, para conversar com **modelos de IA que
 | 🧠 | **Modo agente** | usa ferramentas, **aprende skills**, guarda lições na memória e pede sua aprovação antes de gravar ([guia](docs/MODO-AGENTE.md)) |
 | 🔊 | **Voz** | lê as respostas em português, sob demanda ou automaticamente ([guia](docs/VOZ-E-MICROFONE.md)) |
 | 🎤 | **Microfone** | transcreve o que você fala (Whisper local) ([guia](docs/VOZ-E-MICROFONE.md)) |
-| 🎨 | **Criar imagens** | descreva em português e ele gera a imagem, ou anexe uma foto para mudar o estilo. Usa a placa de vídeo (~5 s por imagem) ou a CPU (~12 s) ([guia](docs/IMAGENS.md)) |
+| 🎨 | **Criar imagens** | descreva em português e ele gera a imagem, ou anexe uma foto para mudar o estilo. Usa a placa de vídeo (~5 s por imagem) ou a CPU (~12 s) ([guia](docs/IMAGENS.md) · [testar outros modelos](docs/IMAGENS.md#testar-outros-modelos-à-mão-com-o-sd-cli)) |
 | ⚙ | **Configurável** | tamanho do histórico, contexto, temperatura, busca, comandos e mais |
 
 ---
