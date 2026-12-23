@@ -384,12 +384,13 @@
 
       <section class="pane" data-pane="imagens" hidden>
         <div class="status" id="imgStatus"></div>
-        <h3>🎨 Criar imagens (SD Turbo, na CPU)</h3>
-        <p class="hint">Ligue em <b>+ → Criar imagem</b> e descreva o que quer ver. Para fazer uma versão nova de uma foto (outro estilo, mesma composição), anexe a foto com o modo ligado. Tudo roda <b>neste computador</b>: o modelo (~2,5 GB) é baixado uma vez na primeira imagem. Neste notebook, cada imagem leva ~12 s (a primeira, mais ~10 s para carregar o modelo). As imagens ficam na pasta <code>imagens/</code> do projeto. Bom para paisagens, objetos, animais e estilos; fraco em texto dentro da imagem, mãos e cenas com muitos detalhes. Modelo: <a href="https://huggingface.co/stabilityai/sd-turbo" target="_blank" rel="noopener">stabilityai/sd-turbo</a> (uso pessoal e não comercial).</p>
+        <h3>🎨 Criar imagens (SD Turbo)</h3>
+        <p class="hint">Ligue em <b>+ → Criar imagem</b> e descreva o que quer ver. Para fazer uma versão nova de uma foto (outro estilo, mesma composição), anexe a foto com o modo ligado. Tudo roda <b>neste computador</b>: o modelo (~2,5 GB) é baixado uma vez na primeira imagem. Usa a <b>placa de vídeo</b> quando há uma com Vulkan (stable-diffusion.cpp) e a <b>CPU</b> como reserva. Num Ryzen 7 3700U: ~4 s por imagem na RX 540X, ~7 s na Vega integrada, ~12 s na CPU (a primeira imagem leva uns 10 s a mais para carregar o modelo). As imagens ficam na pasta <code>imagens/</code> do projeto. Bom para paisagens, objetos, animais e estilos; fraco em texto dentro da imagem, mãos e cenas com muitos detalhes. Modelo: <a href="https://huggingface.co/stabilityai/sd-turbo" target="_blank" rel="noopener">stabilityai/sd-turbo</a> (uso pessoal e não comercial).</p>
+        <div class="row"><label>Onde gerar<small>Automático = placa dedicada, depois a integrada, depois a CPU. Se a placa falhar, ele tenta a próxima sozinho</small></label><select id="imgDevice"></select></div>
         <div class="row"><label>Passos<small>1 = mais rápido (o SD Turbo foi feito para isso) · 2 a 4 = um pouco mais de detalhe, mais lento</small></label><input type="number" min="1" max="4" data-cfg="imgSteps"></div>
         <div class="row"><label>Tamanho<small>512 é o tamanho nativo do modelo. Maior fica bem mais lento e pode deformar</small></label><select data-cfg="imgSize"><option value="512">512 × 512 (recomendado)</option><option value="384">384 × 384 (mais rápido)</option><option value="512x768">512 × 768 (retrato)</option><option value="768x512">768 × 512 (paisagem)</option></select></div>
         <div class="row"><label>Qualidade máxima<small>Usa o decodificador completo do modelo: detalhes um pouco melhores, mas ~25 s a mais por imagem. Desligado = decodificador mini (TAESD), quase igual e bem mais rápido</small></label><input type="checkbox" data-cfg="imgHQ"></div>
-        <div class="row"><label>Quanto mudar a foto enviada<small>Só para foto → imagem. 0.3 = parecida com a original · 0.55 = equilíbrio · 0.8 = muda bastante</small></label><input type="number" min="0.2" max="0.9" step="0.05" data-cfg="imgStrength"></div>
+        <div class="row"><label>Quanto mudar a foto enviada<small>Só para foto → imagem. 0.3 = parecida com a original · 0.45 = equilíbrio · 0.7 = muda bastante</small></label><input type="number" min="0.2" max="0.9" step="0.05" data-cfg="imgStrength"></div>
         <div class="row"><label>Melhorar o pedido com o modelo do chat<small>O modelo do chat reescreve seu pedido em português como um prompt em inglês (o SD Turbo entende melhor). Leva alguns segundos a mais</small></label><input type="checkbox" data-cfg="imgTranslate"></div>
         <div class="row"><label>Semente fixa<small>Vazio = imagem diferente a cada vez. Um número repete a mesma imagem para o mesmo pedido</small></label><input type="text" data-cfg="imgSeed" placeholder="aleatória"></div>
       </section>
@@ -591,7 +592,7 @@ const DEFAULT_CFG = {
   agentMode: false, agentTodo: false, agentNumCtx: 0,   // 0 = igual ao do chat (evita recarregar o modelo ao alternar)
   ttsOn: true, ttsAuto: false, ttsVoice: "0", ttsSpeed: 1, ttsCode: false,
   sttModel: "base", sttLang: "pt", sttAutoSend: false,
-  imgMode: false, imgSteps: 1, imgSize: "512", imgStrength: 0.55, imgTranslate: true, imgSeed: "", imgHQ: false,
+  imgMode: false, imgSteps: 1, imgSize: "512", imgStrength: 0.45, imgTranslate: true, imgSeed: "", imgHQ: false, imgDevice: "auto",
 };
 
 // ───────── armazenamento ─────────
@@ -914,7 +915,7 @@ async function api(path, body) {
 }
 async function checkServer() {
   const ttsAntes = srv.tts;
-  try { const j = await api("/api/status"); srv = { ok: true, search: !!j.search, shell: !!j.shell, tools: j.tools || [], agent: !!j.agent, agentError: j.agentError || "", agentDir: j.agentDir || "", tts: !!j.tts, stt: !!j.stt, image: !!j.image, imageReady: !!j.imageReady, imageLoaded: !!j.imageLoaded }; }
+  try { const j = await api("/api/status"); srv = { ok: true, search: !!j.search, shell: !!j.shell, tools: j.tools || [], agent: !!j.agent, agentError: j.agentError || "", agentDir: j.agentDir || "", tts: !!j.tts, stt: !!j.stt, image: !!j.image, imageReady: !!j.imageReady, imageLoaded: !!j.imageLoaded, imageDevices: j.imageDevices || [], imageAuto: j.imageAuto || "" }; }
   catch { srv = { ok: false, search: false, shell: false, tools: [], agent: false, agentError: "servidor local não detectado", agentDir: "" }; }
   updateWebBtn(); updateAgentBtn(); updateMicBtn(); renderSrvStatus(); updateMeter();
   if (srv.tts !== ttsAntes && !controller && !pendingApproval) renderChat();   // mostra/esconde o 🔊 nas respostas já na tela
@@ -1184,16 +1185,16 @@ async function melhorarPedido(chat, pedido, foto) {
   const j = await r.json();
   return (j.message?.content || "").replace(/^\s*(prompt\s*:)?\s*["'`]*|["'`]*\s*$/gi, "").replace(/\s+/g, " ").trim().slice(0, 600);
 }
-function reduzFoto(b64, lado = 768) {             // foto grande → no máximo 768 px (o modelo usa 512–768; o envio fica leve)
-  return new Promise((ok) => {
+function reduzFoto(b64, lado = 512) {             // foto → maior lado 512 (ou 768), medidas múltiplas de 8, mesma proporção
+  return new Promise((ok, falha) => {
     const img = new Image();
     img.onload = () => {
-      const f = Math.min(1, lado / Math.max(img.width, img.height)), c = document.createElement("canvas");
-      c.width = Math.round(img.width * f); c.height = Math.round(img.height * f);
+      const f = lado / Math.max(img.width, img.height), c = document.createElement("canvas");
+      c.width = Math.max(256, Math.floor(img.width * f / 8) * 8); c.height = Math.max(256, Math.floor(img.height * f / 8) * 8);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      ok(c.toDataURL("image/jpeg", 0.92).split(",")[1]);
+      ok({ b64: c.toDataURL("image/jpeg", 0.92).split(",")[1], w: c.width, h: c.height });
     };
-    img.onerror = () => ok(b64);
+    img.onerror = () => falha(new Error("não consegui ler a foto"));
     img.src = "data:image/*;base64," + b64;
   });
 }
@@ -1206,17 +1207,17 @@ async function produceImage(chat, r, pedido, foto) {
   const diz = (t, frac) => { texto = t; pinta(); if (frac != null) cheio.style.width = Math.round(frac * 100) + "%"; };
   const relogio = setInterval(pinta, 1000);
   try {
-  if (foto) foto = await reduzFoto(foto);
+  if (foto) foto = await reduzFoto(foto, Math.max(...String(cfg.imgSize || "512").split("x").map(Number)) > 512 ? 768 : 512);
   let prompt = pedido;
   if (cfg.imgTranslate) {
     diz("✍️ Escrevendo o pedido para o gerador de imagens…", 0.05);
     const t = addTool(r, "tool", "Pedido para o gerador");
-    try { prompt = (await melhorarPedido(chat, pedido, foto)) || pedido; endTool(t, true, prompt); }
+    try { prompt = (await melhorarPedido(chat, pedido, foto && foto.b64)) || pedido; endTool(t, true, prompt); }
     catch (e) { if (e.name === "AbortError") throw e; endTool(t, false, "não consegui melhorar o pedido (" + e.message + "); usando o texto original"); }
   }
   const [w, h] = String(cfg.imgSize || "512").split("x").map(Number);
-  const corpo = { prompt, steps: Number(cfg.imgSteps) || 1, width: w, height: h || w, seed: String(cfg.imgSeed || "").trim() || null, hq: !!cfg.imgHQ };
-  if (foto) Object.assign(corpo, { image: foto, strength: Number(cfg.imgStrength) || 0.55 });
+  const corpo = { prompt, steps: Number(cfg.imgSteps) || 1, width: w, height: h || w, seed: String(cfg.imgSeed || "").trim() || null, hq: !!cfg.imgHQ, device: cfg.imgDevice || "auto" };
+  if (foto) Object.assign(corpo, { image: foto.b64, width: foto.w, height: foto.h, strength: Number(cfg.imgStrength) || 0.45 });
   diz(srv.imageLoaded ? "🎨 Gerando a imagem…" : "🎨 Preparando o gerador de imagens…", 0.1);
     const resp = await fetch("/api/image", { method: "POST", headers: { "Content-Type": "application/json", "X-Token": TOKEN }, body: JSON.stringify(corpo), signal: controller?.signal });
     const ct = resp.headers.get("Content-Type") || "";
@@ -1236,7 +1237,7 @@ async function produceImage(chat, r, pedido, foto) {
     }
     if (!fim) throw new Error("o servidor não devolveu a imagem");
     srv.imageReady = srv.imageLoaded = true;
-    const gen = { url: fim.url, prompt, pedido, secs: fim.secs, seed: fim.seed, w: fim.width, h: fim.height, base: !!foto };
+    const gen = { url: fim.url, prompt, pedido, secs: fim.secs, seed: fim.seed, w: fim.width, h: fim.height, base: !!foto, motor: fim.engine || "" };
     showGen(r, gen);
     return gen;
   } finally { clearInterval(relogio); }
@@ -1246,7 +1247,7 @@ function showGen(r, g) {
   const fig = el("figure", "genimg"), img = el("img"), cap = el("figcaption");
   img.src = g.url; img.alt = g.prompt; img.title = "Abrir em tamanho real"; img.onclick = () => window.open(g.url, "_blank");
   img.onerror = () => { fig.innerHTML = `<p class="err">A imagem não está mais na pasta <code>imagens/</code> (${esc(g.url)}).</p>`; };
-  cap.textContent = `${g.base ? "A partir da sua foto · " : ""}${g.secs}s · ${g.w}×${g.h} · semente ${g.seed} — ${g.prompt}`;
+  cap.textContent = `${g.base ? "A partir da sua foto · " : ""}${g.secs}s${g.motor ? " na " + g.motor : ""} · ${g.w}×${g.h} · semente ${g.seed} — ${g.prompt}`;
   fig.append(img, cap); r.answer.append(fig);
   img.onload = () => toBottom();
 }
@@ -1267,8 +1268,12 @@ function renderImgPane() {
   const d = (on, txt) => `<span class="dot ${on ? "on" : ""}"></span>${txt}`;
   $("imgStatus").innerHTML = !srv.image
     ? d(false, "Gerador de imagens: <b>indisponível</b>. Inicie pelo <code>iniciar.sh</code> / <code>iniciar.bat</code> (sem <code>--minimo</code>), que instala o torch e o diffusers.")
-    : d(true, `Gerador de imagens: <b>${srv.imageLoaded ? "carregado na memória" : srv.imageReady ? "pronto (modelo já baixado)" : "pronto, baixa o modelo (~2,5 GB) na primeira imagem"}</b>`);
+    : d(true, `Gerador de imagens: <b>${srv.imageLoaded ? "carregado na memória" : srv.imageReady ? "pronto (modelo já baixado)" : "pronto, baixa o modelo (~2,5 GB) na primeira imagem"}</b> · automático usa: <b>${esc(srv.imageAuto || "?")}</b>`);
+  const sel = $("imgDevice"); sel.innerHTML = "";
+  (srv.imageDevices.length ? srv.imageDevices : [{ id: "auto", nome: "Automático" }]).forEach(o => { const op = el("option"); op.value = o.id; op.textContent = o.nome; sel.append(op); });
+  sel.value = [...sel.options].some(o => o.value === cfg.imgDevice) ? cfg.imgDevice : "auto";
 }
+$("imgDevice").addEventListener("change", e => { cfg.imgDevice = e.target.value; saveCfg(); });
 
 // ───────── modo agente (deepagents + LangChain no servidor local) ─────────
 const agentActive = () => cfg.agentMode && srv.agent;

@@ -5,7 +5,7 @@ Faz o que o navegador sozinho não consegue:
   1) entregar a página e a pasta tts/ (voz pingo-ptbr-edge, que roda no navegador);
   2) oferecer BUSCA NA INTERNET (DuckDuckGo via ddgs) e EXECUÇÃO DE COMANDOS de rede;
   3) MODO AGENTE (deepagents + LangChain) e TRANSCRIÇÃO DE VOZ (faster-whisper, tudo local);
-  4) GERAR IMAGENS (SD Turbo via diffusers, na CPU): a partir de texto ou de uma foto.
+  4) GERAR IMAGENS (SD Turbo): na placa de vídeo (stable-diffusion.cpp, Vulkan) ou na CPU (diffusers).
 
 Uso: o jeito fácil é o ./iniciar.sh (Linux/macOS) ou iniciar.bat (Windows), que cria o
 ambiente Python, instala as dependências (requirements.txt) e chama este arquivo. Direto:
@@ -14,7 +14,7 @@ ambiente Python, instala as dependências (requirements.txt) e chama este arquiv
 
 Sem as bibliotecas opcionais, o que depende delas fica indisponível e o resto funciona:
 sem ddgs = sem busca; sem deepagents = sem modo agente; sem faster-whisper = sem 🎤;
-sem torch/diffusers = sem gerar imagens.
+sem stable-diffusion.cpp e sem torch/diffusers = sem gerar imagens.
 
 Segurança (mesmas travas do bot):
   - escuta SÓ em 127.0.0.1 (ninguém da rede alcança);
@@ -325,6 +325,8 @@ class Handler(BaseHTTPRequestHandler):
                 "imageModel": IMAGENS.modelo if IMAGENS else "",
                 "imageReady": bool(IMAGENS and IMAGENS.baixado()),
                 "imageLoaded": bool(IMAGENS and IMAGENS.carregado()),
+                "imageDevices": IMAGENS.opcoes() if IMAGENS else [],
+                "imageAuto": IMAGENS.nome_motor(IMAGENS.escolher("auto")) if IMAGENS else "",
             })
         else:
             self._json(404, {"erro": "não encontrado"})
@@ -364,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
                 prompt, passos=int(dados.get("steps", 1) or 1),
                 largura=int(dados.get("width", 512) or 512), altura=int(dados.get("height", 512) or 512),
                 semente=dados.get("seed"), imagem_b64=str(dados.get("image", "") or ""), forca=float(dados.get("strength", 0.6) or 0.6),
-                qualidade_max=bool(dados.get("hq"))))
+                qualidade_max=bool(dados.get("hq")), dispositivo=str(dados.get("device", "auto"))[:20]))
         if self.path == "/api/search":
             query = str(dados.get("query", "")).strip()[:300]
             if not query:
@@ -409,6 +411,8 @@ def main():
     if GeradorImagens is not None and imagem_ok():
         IMAGENS = GeradorImagens(PASTA_IMAGENS, args.modelo_imagem)
 
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))   # kill = Ctrl+C (fecha o sd-server)
     srv = ThreadingHTTPServer(("127.0.0.1", PORTA), Handler)
     print(f"Chat Ollama: http://localhost:{PORTA}/chat-ollama.html")
     print(f"  busca na internet : {'pronta' if ddgs_disponivel() else 'INDISPONÍVEL (falta a biblioteca ddgs)'}")
@@ -417,9 +421,10 @@ def main():
     print(f"  voz (🔊 pingo)     : {'pronta' if (PASTA_TTS / 'assets' / 'pingo_edge.wasm').exists() else 'INDISPONÍVEL (falta a pasta tts/ ao lado do servidor)'}")
     print(f"  transcrição (🎤)   : {'pronta (faster-whisper; modelo carrega na 1ª gravação)' if whisper_disponivel() else 'INDISPONÍVEL (falta faster-whisper)'}")
     if IMAGENS:
-        print(f"  gerar imagens (🎨) : pronto ({IMAGENS.modelo}; {'modelo já baixado' if IMAGENS.baixado() else 'baixa ~2,5 GB na 1ª imagem'})")
+        print(f"  gerar imagens (🎨) : pronto, na {IMAGENS.nome_motor(IMAGENS.escolher('auto'))} "
+              f"({'modelo já baixado' if IMAGENS.baixado() else 'baixa ~2,5 GB na 1ª imagem'})")
     else:
-        print("  gerar imagens (🎨) : INDISPONÍVEL (falta torch/diffusers; rode o iniciar.sh sem --minimo)")
+        print("  gerar imagens (🎨) : INDISPONÍVEL (rode o iniciar.sh sem --minimo nem --sem-imagem)")
     print("  Ctrl+C para parar.")
     try:
         srv.serve_forever()

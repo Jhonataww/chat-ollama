@@ -4,7 +4,8 @@
 #
 #  Uso:   ./iniciar.sh                       chat completo (agente, voz, microfone, imagens)
 #         ./iniciar.sh --minimo              só chat + internet (instalação leve)
-#         ./iniciar.sh --sem-imagem          tudo, menos o gerador de imagens (~1,2 GB a menos)
+#         ./iniciar.sh --sem-imagem          tudo, menos o gerador de imagens
+#         ./iniciar.sh --imagem-cpu          instala também o gerador na CPU (mesmo tendo placa)
 #         ./iniciar.sh --porta 8010          outra porta
 #         ./iniciar.sh --permitir-comandos   libera nmap/dig/ping... (com aprovação)
 #         ./iniciar.sh --atualizar           atualiza as bibliotecas Python
@@ -24,6 +25,7 @@ PORTA=8000
 ABRIR=1
 ATUALIZAR=0
 IMAGEM=1
+IMAGEM_CPU=0
 ARGS=()
 
 verde() { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -35,11 +37,12 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --minimo) REQ="$PASTA/requirements-minimo.txt"; IMAGEM=0 ;;
     --sem-imagem) IMAGEM=0 ;;
+    --imagem-cpu) IMAGEM_CPU=1 ;;
     --atualizar) ATUALIZAR=1 ;;
     --sem-navegador) ABRIR=0 ;;
     --porta) PORTA="${2:?informe o número da porta}"; ARGS+=("--porta" "$2"); shift ;;
     --porta=*) PORTA="${1#*=}"; ARGS+=("$1") ;;
-    -h|--help) sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) ARGS+=("$1") ;;
   esac
   shift
@@ -117,24 +120,36 @@ else
   echo "  Dependências já instaladas ($VENV)"
 fi
 
-# 3b) Gerador de imagens (torch só CPU + diffusers). Se falhar, o resto do chat funciona igual.
+# 3b) Gerador de imagens. Com placa de vídeo (Vulkan): stable-diffusion.cpp (~46 MB).
+#     Sem placa (ou com --imagem-cpu): torch só CPU + diffusers (~1,2 GB). Se falhar, o chat funciona igual.
 if [ "$IMAGEM" = 1 ]; then
-  REQ_IMG="$PASTA/requirements-imagem.txt"
+  sha() { "$VPY" -c 'import hashlib,sys; print(hashlib.sha256(b"".join(open(f,"rb").read() for f in sys.argv[1:])).hexdigest())' "$@"; }
   CARIMBO_IMG="$VENV/.chat-ollama-imagem.sha"
-  HASH_IMG="$("$VPY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$REQ_IMG")"
+  HASH_IMG="$(sha "$PASTA/requirements-imagem.txt" "$PASTA/instalar_sdcpp.py")"
   if [ "$ATUALIZAR" = 1 ] || [ ! -f "$CARIMBO_IMG" ] || [ "$(cat "$CARIMBO_IMG")" != "$HASH_IMG" ]; then
-    echo "  Instalando o gerador de imagens (torch + diffusers, ~1,2 GB; só na primeira vez)..."
-    ok=1
-    if ! "$VPY" -c 'import torch' >/dev/null 2>&1; then
-      if [ "$(uname -s)" = Linux ]; then   # versão só CPU: ~200 MB em vez de ~3 GB da versão com CUDA
-        "$VPY" -m pip install torch --index-url https://download.pytorch.org/whl/cpu || ok=0
-      else
-        "$VPY" -m pip install torch || ok=0
+    echo "  Preparando o gerador de imagens..."
+    if "$VPY" -m pip install -q -r "$PASTA/requirements-imagem.txt"; then echo "$HASH_IMG" > "$CARIMBO_IMG"
+    else amarelo "  Não consegui instalar a parte comum do gerador de imagens."; fi
+  fi
+  GPU="$("$VPY" "$PASTA/instalar_sdcpp.py" 2>&1 | tee /dev/stderr | tail -1)" || GPU="GPU=nao"
+  if [ "$GPU" != "GPU=sim" ] || [ "$IMAGEM_CPU" = 1 ]; then
+    [ "$GPU" != "GPU=sim" ] && echo "  Sem placa de vídeo com Vulkan: as imagens vão ser feitas na CPU."
+    CARIMBO_CPU="$VENV/.chat-ollama-imagem-cpu.sha"
+    HASH_CPU="$(sha "$PASTA/requirements-imagem-cpu.txt")"
+    if [ "$ATUALIZAR" = 1 ] || [ ! -f "$CARIMBO_CPU" ] || [ "$(cat "$CARIMBO_CPU")" != "$HASH_CPU" ]; then
+      echo "  Instalando o gerador na CPU (torch + diffusers, ~1,2 GB; só na primeira vez)..."
+      ok=1
+      if ! "$VPY" -c 'import torch' >/dev/null 2>&1; then
+        if [ "$(uname -s)" = Linux ]; then   # versão só CPU: ~200 MB em vez de ~3 GB da versão com CUDA
+          "$VPY" -m pip install torch --index-url https://download.pytorch.org/whl/cpu || ok=0
+        else
+          "$VPY" -m pip install torch || ok=0
+        fi
       fi
+      [ "$ok" = 1 ] && { "$VPY" -m pip install -r "$PASTA/requirements-imagem-cpu.txt" || ok=0; }
+      if [ "$ok" = 1 ]; then echo "$HASH_CPU" > "$CARIMBO_CPU"
+      else amarelo "  Não consegui instalar o gerador na CPU (tente de novo com --atualizar)."; fi
     fi
-    [ "$ok" = 1 ] && { "$VPY" -m pip install -r "$REQ_IMG" || ok=0; }
-    if [ "$ok" = 1 ]; then echo "$HASH_IMG" > "$CARIMBO_IMG"
-    else amarelo "  Não consegui instalar o gerador de imagens. O chat funciona sem ele (tente de novo com --atualizar)."; fi
   fi
 fi
 

@@ -1,0 +1,9 @@
+# 🎨 Criar imagens na CPU (reserva para quem não tem placa com Vulkan, ou com --imagem-cpu).
+# O torch (versão só CPU, ~200 MB) é instalado antes, pelo próprio iniciador:
+#   Linux:          pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   Windows/macOS:  pip install torch
+# Versões testadas: torch 2.16.0+cpu, diffusers 0.43.0, transformers 5.27.1
+diffusers>=0.40,<1
+transformers>=4.50,<6
+safetensors>=0.4
+pillow>=10

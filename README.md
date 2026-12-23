@@ -22,7 +22,7 @@ Um chat no navegador, com cara de Claude, para conversar com **modelos de IA que
 | 🧠 | **Modo agente** | usa ferramentas, **aprende skills**, guarda lições na memória e pede sua aprovação antes de gravar ([guia](docs/MODO-AGENTE.md)) |
 | 🔊 | **Voz** | lê as respostas em português, sob demanda ou automaticamente ([guia](docs/VOZ-E-MICROFONE.md)) |
 | 🎤 | **Microfone** | transcreve o que você fala (Whisper local) ([guia](docs/VOZ-E-MICROFONE.md)) |
-| 🎨 | **Criar imagens** | descreva em português e ele gera a imagem, ou anexe uma foto para mudar o estilo. Roda na CPU, ~12 s por imagem ([guia](docs/IMAGENS.md)) |
+| 🎨 | **Criar imagens** | descreva em português e ele gera a imagem, ou anexe uma foto para mudar o estilo. Usa a placa de vídeo (~5 s por imagem) ou a CPU (~12 s) ([guia](docs/IMAGENS.md)) |
 | ⚙ | **Configurável** | tamanho do histórico, contexto, temperatura, busca, comandos e mais |
 
 ---
@@ -54,13 +54,14 @@ cd chat-ollama
 
 Pronto: o navegador abre em **http://localhost:8000/chat-ollama.html**.
 
-Na **primeira vez**, o script cria um ambiente Python separado e instala as dependências. Isso leva alguns minutos e ocupa ~1,8 GB (o gerador de imagens é a maior parte; sem ele, use `--sem-imagem`). O modelo de imagens (~2,5 GB) só é baixado quando você criar a primeira imagem. Nas próximas vezes, ele abre na hora. Para parar, aperte **Ctrl+C** no terminal.
+Na **primeira vez**, o script cria um ambiente Python separado e instala as dependências. Isso leva alguns minutos e ocupa ~600 MB (mais ~50 MB do gerador de imagens com placa de vídeo, ou ~1,2 GB se as imagens forem feitas na CPU; sem gerador, use `--sem-imagem`). O modelo de imagens (~2,5 GB) só é baixado quando você criar a primeira imagem. Nas próximas vezes, ele abre na hora. Para parar, aperte **Ctrl+C** no terminal.
 
 ### Opções do iniciar
 | Comando | Para quê |
 |---|---|
 | `./iniciar.sh` | tudo: chat, internet, agente, voz, microfone e imagens |
-| `./iniciar.sh --sem-imagem` | tudo, menos o gerador de imagens (~1,2 GB a menos) |
+| `./iniciar.sh --sem-imagem` | tudo, menos o gerador de imagens |
+| `./iniciar.sh --imagem-cpu` | instala também o gerador na CPU, mesmo tendo placa de vídeo |
 | `./iniciar.sh --minimo` | instalação leve (~30 MB): só chat e internet |
 | `./iniciar.sh --porta 8010` | outra porta (as conversas salvas ficam por porta: use sempre a mesma) |
 | `./iniciar.sh --permitir-comandos` | libera comandos de rede (nmap, dig, ping...), sempre com sua confirmação |
@@ -111,10 +112,12 @@ chat-ollama/
 ├── chat-ollama.html             ← a página (interface inteira, um arquivo só)
 ├── chat-ollama-servidor.py      ← servidor local: entrega a página, busca, agente, transcrição
 ├── chat_ollama_agente.py        ← modo agente (deepagents + LangChain)
-├── chat_ollama_imagem.py        ← criar imagens (SD Turbo via diffusers, na CPU)
+├── chat_ollama_imagem.py        ← criar imagens (SD Turbo: placa de vídeo ou CPU)
+├── instalar_sdcpp.py            ← baixa o stable-diffusion.cpp (Vulkan) e lista as placas
 ├── requirements.txt             ← dependências Python (completo)
 ├── requirements-minimo.txt      ← dependências Python (só busca)
-├── requirements-imagem.txt      ← dependências do gerador de imagens (o torch é instalado pelo iniciar)
+├── requirements-imagem.txt      ← gerador de imagens: parte comum
+├── requirements-imagem-cpu.txt  ← gerador de imagens na CPU (torch + diffusers), só sem placa
 ├── tts/                         ← voz pingo-ptbr-edge (roda no navegador)
 ├── docs/                        ← guias detalhados
 ├── agente/                      ← criada sozinha: skills e memória do SEU agente (não vai para o git)
@@ -147,4 +150,4 @@ Mais detalhes em [docs/COMO-FUNCIONA.md](docs/COMO-FUNCIONA.md).
 - Transcrição: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) com os modelos Whisper (MIT).
 - Agente: [deepagents](https://github.com/langchain-ai/deepagents) e [LangChain](https://www.langchain.com/) (MIT).
 - Busca: [ddgs](https://github.com/deedy5/ddgs) (MIT).
-- Imagens: [SD Turbo](https://huggingface.co/stabilityai/sd-turbo), da Stability AI (licença não comercial da Stability AI: veja as condições na página do modelo), com [diffusers](https://github.com/huggingface/diffusers) (Apache-2.0) e o decodificador [TAESD](https://huggingface.co/madebyollin/taesd) (MIT).
+- Imagens: [SD Turbo](https://huggingface.co/stabilityai/sd-turbo), da Stability AI (licença não comercial da Stability AI: veja as condições na página do modelo), com [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (MIT), [diffusers](https://github.com/huggingface/diffusers) (Apache-2.0) e o decodificador [TAESD](https://huggingface.co/madebyollin/taesd) (MIT).
