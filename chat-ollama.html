@@ -1,0 +1,1660 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat Ollama</title>
+<style>
+  :root {
+    --bg: #faf9f5; --side: #f1efe7; --panel: #ffffff; --text: #29261f; --muted: #7a756a;
+    --border: #e4e0d5; --hover: #e8e5da; --active: #ddd9cc; --accent: #c96442;
+    --user: #efece2; --code: #f1eee4; --ok: #2e9d6b; --warn: #d89a1d; --bad: #d9534f;
+    --think-bg: rgba(110, 90, 190, .08); --think-border: #8b78d4; --think-text: #5f5a78;
+    --tool-bg: rgba(40, 150, 150, .09); --tool-border: #2a9d9d; --tool-text: #2b6b6b;
+    --agent-bg: rgba(201, 100, 66, .10); --agent-border: #c96442;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #262624; --side: #1f1e1d; --panel: #30302e; --text: #ece9df; --muted: #9b968a;
+      --border: #3d3b37; --hover: #2c2b29; --active: #3a3935; --accent: #d97757;
+      --user: #3a3935; --code: #1b1a19;
+      --think-bg: rgba(150, 130, 230, .10); --think-border: #9b87e0; --think-text: #b3adcc;
+      --tool-bg: rgba(60, 190, 190, .10); --tool-border: #3cbebe; --tool-text: #8fd0d0;
+      --agent-bg: rgba(217, 119, 87, .14); --agent-border: #d97757;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  .app { display: flex; height: 100%; }
+
+  /* ---------- menu lateral ---------- */
+  aside { width: 270px; flex-shrink: 0; background: var(--side); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 10px; gap: 8px; }
+  .newbtn { background: var(--accent); color: #fff; border: none; border-radius: 9px; padding: 9px 12px; cursor: pointer; font-weight: 600; text-align: left; }
+  .newbtn:hover { filter: brightness(1.08); }
+  #search { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; outline: none; font-size: 14px; }
+  #search:focus { border-color: var(--accent); }
+  #list { flex: 1; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+  .group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 8px 4px; }
+  .item { display: flex; align-items: center; gap: 4px; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+  .item:hover { background: var(--hover); }
+  .item.active { background: var(--active); }
+  .item .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .del { visibility: hidden; border: none; background: none; cursor: pointer; color: var(--muted); border-radius: 6px; padding: 0 6px; font-size: 16px; line-height: 1.4; }
+  .item:hover .del { visibility: visible; }
+  .item .del:hover { color: var(--bad); background: var(--active); }
+  .empty-list { color: var(--muted); font-size: 13px; padding: 8px; }
+  .side-foot { border-top: 1px solid var(--border); padding-top: 8px; }
+  .side-foot button { width: 100%; text-align: left; background: none; border: none; cursor: pointer; padding: 8px; border-radius: 8px; color: var(--muted); font-size: 14px; }
+  .side-foot button:hover { background: var(--hover); color: var(--text); }
+
+  /* ---------- área do chat ---------- */
+  .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--border); min-height: 49px; }
+  #toggleSide { display: none; background: none; border: none; cursor: pointer; font-size: 20px; padding: 0 4px; }
+  #title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .hbtn { background: none; border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 13px; cursor: pointer; color: var(--muted); white-space: nowrap; }
+  .hbtn:hover { background: var(--hover); color: var(--text); }
+  .hbtn.danger:hover { color: var(--bad); border-color: var(--bad); }
+
+  main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+  .wrap { width: 100%; max-width: 780px; margin: 0 auto; padding: 0 20px; }
+  .hello { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-bottom: 60px; }
+  .hello .spark { font-size: 40px; color: var(--accent); line-height: 1; }
+  .hello h1 { font-family: ui-serif, Georgia, serif; font-weight: 400; font-size: 34px; margin: 12px 0 0; }
+
+  #messages { padding-top: 12px; padding-bottom: 24px; }
+  .msg { margin: 18px 0; display: flex; }
+  .msg.user { justify-content: flex-end; }
+  .msg.user .bubble { background: var(--user); border-radius: 16px; padding: 9px 15px; max-width: 85%; white-space: pre-wrap; }
+  .badge-img { display: inline-block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .msg.user img.thumb { max-height: 90px; border-radius: 8px; margin: 0 6px 6px 0; vertical-align: bottom; }
+  .msg.bot .bubble { width: 100%; min-width: 0; }
+  .answer p { margin: 0 0 12px; }
+  .answer p:last-child { margin-bottom: 0; }
+  .answer pre { background: var(--code); border: 1px solid var(--border); border-radius: 10px; padding: 12px; overflow-x: auto; font-size: 13.5px; }
+  .answer code { background: var(--code); border-radius: 5px; padding: 1px 5px; font-size: .9em; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .answer pre code { background: none; padding: 0; }
+  .answer ul, .answer ol { padding-left: 24px; margin: 0 0 12px; }
+  .answer h3 { margin: 16px 0 8px; font-size: 1.05em; }
+  .answer .wait { color: var(--muted); font-style: italic; }
+  .err { color: var(--bad); }
+  .cursor .answer:empty::after, .cursor .answer > :last-child::after { content: "▍"; color: var(--accent); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  details.think { background: var(--think-bg); border-left: 3px solid var(--think-border); border-radius: 0 10px 10px 0; margin: 0 0 12px; padding: 6px 12px; color: var(--think-text); }
+  details.tool { background: var(--tool-bg); border-left: 3px solid var(--tool-border); border-radius: 0 10px 10px 0; margin: 0 0 12px; padding: 6px 12px; color: var(--tool-text); }
+  details summary { cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; user-select: none; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: "▸ "; }
+  details[open] summary::before { content: "▾ "; }
+  details.live summary::after { content: " …"; animation: blink 1s steps(2) infinite; }
+  .think-body { font-size: 13.5px; font-style: italic; white-space: pre-wrap; margin-top: 6px; max-height: 320px; overflow-y: auto; }
+  .approval { border: 1px solid var(--warn); background: rgba(216, 154, 29, .08); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  .ap-title { font-weight: 600; font-size: 13.5px; margin-bottom: 6px; }
+  .ap-item + .ap-item { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+  .ap-name { font-size: 13.5px; font-weight: 600; }
+  .ap-args { background: var(--code); border-radius: 8px; padding: 8px; font-size: 12.5px; white-space: pre-wrap; max-height: 260px; overflow: auto; margin: 6px 0; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .ap-edit { width: 100%; min-height: 160px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; margin: 6px 0; }
+  .ap-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .ap-done { font-size: 13px; font-weight: 600; }
+  .msg-actions { display: flex; gap: 4px; margin-top: 6px; margin-left: -8px; }
+  .msg-actions button { white-space: nowrap; }
+  .msg-actions button { background: none; border: 1px solid transparent; border-radius: 7px; padding: 2px 8px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+  .msg-actions button:hover { background: var(--hover); border-color: var(--border); }
+  .msg-actions button.on { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .tg.rec { background: rgba(214, 69, 69, .12); border-color: var(--bad); color: var(--bad); font-weight: 600; }
+  .tool-body { font-size: 12.5px; font-family: ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; margin-top: 6px; max-height: 280px; overflow-y: auto; }
+
+  /* ---------- caixa de digitação ---------- */
+  .composer-wrap { padding: 0 20px 14px; }
+  .composer { max-width: 780px; margin: 0 auto; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 10px 12px 8px; box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+  .composer:focus-within { border-color: var(--accent); }
+  .composer.drag { border-color: var(--accent); border-style: dashed; }
+  textarea.msgbox { width: 100%; resize: none; border: none; outline: none; background: transparent; max-height: 200px; padding: 4px; display: block; }
+  #chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .chip { position: relative; }
+  .chip img { height: 54px; border-radius: 8px; display: block; }
+  .chip button { position: absolute; top: -6px; right: -6px; border: none; background: var(--bad); color: #fff; border-radius: 50%; width: 18px; height: 18px; line-height: 16px; font-size: 12px; cursor: pointer; padding: 0; }
+  .bar { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .bar .sp { flex: 1; }
+  .bar select { background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 4px 6px; font-size: 13px; max-width: 190px; cursor: pointer; }
+  .bar select option { background: var(--panel); }
+  .tg { background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 4px 9px; font-size: 13px; cursor: pointer; color: var(--muted); }
+  .tg[aria-pressed="true"].think { background: var(--think-bg); border-color: var(--think-border); color: var(--think-border); font-weight: 600; }
+  .tg[aria-pressed="true"].agent { background: var(--agent-bg); border-color: var(--agent-border); color: var(--agent-border); font-weight: 600; }
+  .tg[aria-pressed="true"].net { background: var(--tool-bg); border-color: var(--tool-border); color: var(--tool-border); font-weight: 600; }
+  .tg:disabled { opacity: .45; cursor: not-allowed; }
+  #meter { border: none; background: none; cursor: pointer; font-size: 12px; color: var(--muted); padding: 4px 6px; border-radius: 6px; }
+  #meter:hover { background: var(--hover); }
+  #meter.warn { color: var(--warn); font-weight: 600; }
+  #meter.bad { color: var(--bad); font-weight: 600; }
+  #send { width: 34px; height: 34px; border-radius: 9px; border: none; cursor: pointer; background: var(--accent); color: #fff; font-size: 17px; }
+  /* caixa no estilo do Claude: ícones dentro, menus suspensos embaixo */
+  .composer { border-radius: 20px; padding: 12px 12px 8px; }
+  .ibtn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: none; background: none; border-radius: 9px; color: var(--muted); cursor: pointer; padding: 0; }
+  .ibtn:hover { background: var(--hover); color: var(--text); }
+  .ibtn:disabled { opacity: .4; cursor: not-allowed; }
+  .ibtn svg { width: 19px; height: 19px; }
+  .ibtn.rec { color: var(--bad); background: rgba(214, 69, 69, .12); width: auto; padding: 0 9px; font-size: 13px; font-weight: 600; gap: 5px; }
+  .ibtn.on { color: var(--accent); }
+  .pill { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); background: none; border-radius: 999px; padding: 3px 9px 3px 8px; font-size: 12.5px; cursor: pointer; color: var(--muted); }
+  .pill:hover { background: var(--hover); color: var(--text); }
+  .pill.net { color: var(--tool-border); border-color: var(--tool-border); background: var(--tool-bg); }
+  .pill.agent { color: var(--agent-border); border-color: var(--agent-border); background: var(--agent-bg); }
+  .pill.think { color: var(--think-border); border-color: var(--think-border); background: var(--think-bg); }
+  .pill .x { opacity: .7; font-size: 13px; line-height: 1; }
+  #send:disabled { opacity: .35; cursor: default; }
+  .below { max-width: 780px; margin: 6px auto 0; display: flex; align-items: center; gap: 4px; padding: 0 4px; }
+  .below .sp { flex: 1; }
+  .dd { display: inline-flex; align-items: center; gap: 6px; border: none; background: none; border-radius: 8px; padding: 5px 9px; font-size: 13.5px; cursor: pointer; color: var(--text); max-width: 320px; }
+  .dd:hover, .dd.open { background: var(--hover); }
+  .dd .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dd .sub { color: var(--muted); }
+  .dd svg { width: 14px; height: 14px; color: var(--muted); flex-shrink: 0; }
+  .menu { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.28); padding: 6px; min-width: 260px; max-width: min(420px, 94vw); max-height: 70vh; overflow-y: auto; font-size: 14px; }
+  .menu .mh { color: var(--muted); font-size: 13px; padding: 6px 10px 4px; }
+  .menu .mi { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: none; background: none; border-radius: 8px; padding: 7px 10px; cursor: pointer; color: var(--text); }
+  .menu .mi:hover:not(:disabled), .menu .mi.kb { background: var(--hover); }
+  .menu .mi:disabled { opacity: .45; cursor: not-allowed; }
+  .menu .mi .tx { flex: 1; min-width: 0; }
+  .menu .mi .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu .mi .d { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.35; white-space: normal; }
+  .menu .mi .r { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .menu .mi .ok { color: #4a8ef0; width: 18px; text-align: center; font-weight: 700; }
+  .menu .mi .ic { width: 20px; text-align: center; color: var(--muted); }
+  .menu .sep { height: 1px; background: var(--border); margin: 5px 8px; }
+  .menu .msearch { display: flex; align-items: center; gap: 8px; padding: 4px 10px 6px; color: var(--muted); }
+  .menu .msearch input { flex: 1; border: none; outline: none; background: none; font-size: 14px; padding: 4px 0; }
+  .menu .sw { width: 32px; height: 18px; border-radius: 9px; background: var(--active); position: relative; flex-shrink: 0; transition: background .15s; }
+  .menu .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .menu .sw.on { background: var(--accent); }
+  .menu .sw.on::after { left: 16px; }
+  .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  /* ---------- configurações ---------- */
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 0; width: min(860px, 96vw); height: min(640px, 92vh); }
+  dialog[open] { display: flex; flex-direction: column; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .dlg-head h2 { margin: 0; font-size: 17px; }
+  .dlg-head button { background: none; border: none; font-size: 18px; cursor: pointer; color: var(--muted); }
+  .dlg-body { flex: 1; display: flex; min-height: 0; }
+  .tabs { width: 190px; border-right: 1px solid var(--border); padding: 10px; display: flex; flex-direction: column; gap: 2px; background: var(--side); }
+  .tabs button { text-align: left; background: none; border: none; cursor: pointer; padding: 8px 10px; border-radius: 8px; font-size: 14px; color: var(--muted); }
+  .tabs button:hover { background: var(--hover); }
+  .tabs button.on { background: var(--active); color: var(--text); font-weight: 600; }
+  .panes { flex: 1; overflow-y: auto; padding: 16px 22px 24px; }
+  .pane h3 { margin: 18px 0 6px; font-size: 14px; }
+  .pane h3:first-child { margin-top: 0; }
+  .pane p.hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
+  .row label { flex: 1; min-width: 200px; font-size: 14px; }
+  .row small { display: block; color: var(--muted); font-size: 12px; }
+  .row input[type=number], .row input[type=text], .row select { width: 150px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
+  .pane textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px; min-height: 120px; max-height: 340px; resize: vertical; font-size: 13.5px; }
+  .pane input.full, .pane select.full { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  .btn { border: 1px solid var(--border); background: none; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13.5px; }
+  .btn:hover { background: var(--hover); }
+  .btn.danger { color: var(--bad); border-color: var(--bad); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .status { font-size: 13px; padding: 8px 12px; border-radius: 8px; background: var(--hover); margin-bottom: 12px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+  .dot.on { background: var(--ok); }
+  .mlist { margin: 8px 0; }
+  .mrow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+  .mrow .n { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .bar-ctx { height: 8px; background: var(--hover); border-radius: 4px; overflow: hidden; margin: 6px 0 10px; }
+  .bar-ctx > div { height: 100%; background: var(--ok); }
+
+  @media (max-width: 760px) {
+    aside { position: fixed; z-index: 10; left: 0; top: 0; bottom: 0; transform: translateX(-100%); transition: transform .2s; }
+    aside.open { transform: none; box-shadow: 0 0 30px rgba(0,0,0,.4); }
+    #toggleSide { display: block; }
+    .tabs { width: 120px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside id="side">
+    <button class="newbtn" id="new">＋ Nova conversa</button>
+    <input id="search" placeholder="Buscar conversas" autocomplete="off">
+    <div id="list"></div>
+    <div class="side-foot"><button id="settings">⚙ Configurações</button></div>
+  </aside>
+
+  <section class="chat">
+    <header>
+      <button id="toggleSide" title="Menu">☰</button>
+      <span id="title">Nova conversa</span>
+      <button class="hbtn" id="hExport" title="Baixar esta conversa" hidden>⬇ Exportar</button>
+      <button class="hbtn" id="hClear" title="Apaga as mensagens desta sessão, mas mantém a sessão" hidden>🧹 Limpar histórico</button>
+      <button class="hbtn danger" id="hDelete" title="Exclui esta sessão por completo" hidden>🗑 Excluir sessão</button>
+    </header>
+
+    <main id="scroll">
+      <div class="hello" id="hello">
+        <div class="spark">✻</div>
+        <h1>Como posso ajudar hoje?</h1>
+      </div>
+      <div class="wrap" id="messages" hidden></div>
+    </main>
+
+    <div class="composer-wrap">
+      <form class="composer" id="form">
+        <div id="chips" hidden></div>
+        <textarea class="msgbox" id="input" rows="1" placeholder="Escreva sua mensagem... (cole ou arraste imagens aqui)" autofocus></textarea>
+        <div class="bar">
+          <button type="button" class="ibtn" id="plusBtn" title="Anexar e ferramentas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span id="activePills"></span>
+          <span class="sp"></span>
+          <button type="button" id="meter" title="Uso do contexto. Clique para ajustar"></button>
+          <button type="button" class="ibtn" id="micBtn" title="Falar: clique para gravar, clique de novo para transcrever"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+          <button id="send" type="submit" title="Enviar">↑</button>
+        </div>
+        <!-- controles originais: ficam escondidos e os menus acima mandam neles (toda a lógica continua a mesma) -->
+        <div hidden>
+          <select id="agent"></select>
+          <select id="model"></select>
+          <button type="button" id="thinkBtn" aria-pressed="false"></button>
+          <button type="button" id="webBtn" aria-pressed="false"></button>
+          <button type="button" id="agentBtn" aria-pressed="false"></button>
+          <button type="button" id="attach"></button>
+          <input type="file" id="file" accept="image/*" multiple>
+        </div>
+      </form>
+      <div class="below">
+        <button type="button" class="dd" id="ddPersona" title="Persona: quem responde e como se comporta"><span class="lbl" id="ddPersonaLbl">Persona</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
+        <span class="sp"></span>
+        <button type="button" class="dd" id="ddModel" title="Modelo e raciocínio"><span class="lbl" id="ddModelLbl">modelo</span><span class="sub" id="ddModelSub"></span></button>
+        <button type="button" class="dd" id="ddVoice" title="Leitura das respostas em voz"><span class="lbl" id="ddVoiceLbl">Manual</span></button>
+      </div>
+      <div class="foot">Enter envia · Shift+Enter quebra linha · uso individual · tudo roda no seu computador</div>
+    </div>
+  </section>
+</div>
+
+<dialog id="dlg">
+  <div class="dlg-head"><h2>Configurações</h2><button id="dlgClose" title="Fechar">✕</button></div>
+  <div class="dlg-body">
+    <nav class="tabs" id="tabs">
+      <button data-tab="agentes" class="on">🎭 Agentes</button>
+      <button data-tab="internet">🌐 Internet e comandos</button>
+      <button data-tab="agente">🧠 Agente e skills</button>
+      <button data-tab="voz">🔊 Voz e microfone</button>
+      <button data-tab="historico">🧠 Histórico e contexto</button>
+      <button data-tab="desempenho">⚡ Desempenho</button>
+      <button data-tab="modelos">🤖 Modelos</button>
+    </nav>
+    <div class="panes">
+
+      <section class="pane" data-pane="agentes">
+        <h3>Agente</h3>
+        <p class="hint">Cada agente é uma personalidade (prompt de sistema), com um modelo opcional. Escolha o agente em uso na caixa de digitação.</p>
+        <div class="row"><select id="agSel" class="full"></select></div>
+        <div class="btns">
+          <button class="btn" id="agNew">＋ Novo agente</button>
+          <button class="btn danger" id="agDel">Excluir este agente</button>
+          <button class="btn" id="agReset">Restaurar agentes padrão</button>
+        </div>
+        <div class="row"><label>Nome</label><input type="text" id="agNome" style="width:260px"></div>
+        <div class="row"><label>Modelo deste agente<small>"Usar o selecionado" não força nenhum modelo</small></label><select id="agModelo" style="width:260px"></select></div>
+        <h3>Prompt de sistema</h3>
+        <textarea id="agSystem" style="min-height:200px"></textarea>
+        <h3>Lembrete curto (opcional)</h3>
+        <p class="hint">Modelos pequenos esquecem o prompt de sistema. Este lembrete é colado no fim da sua última pergunta (só vai ao modelo, não aparece na tela). Ex.: "Responda sempre em português do Brasil."</p>
+        <input class="full" type="text" id="agLembrete">
+        <h3>Geral</h3>
+        <div class="row"><label>Informar data e hora ao modelo<small>Entra no prompt de sistema a cada pergunta</small></label><input type="checkbox" data-cfg="dateTime"></div>
+        <div class="row"><label>Mensagem de espera<small>Mostra uma frase aleatória enquanto o modelo ainda não começou a responder</small></label><input type="checkbox" data-cfg="waitMsgs"></div>
+        <textarea id="waitList" style="min-height:90px" placeholder="Uma frase por linha"></textarea>
+      </section>
+
+      <section class="pane" data-pane="internet" hidden>
+        <div class="status" id="srvStatus"></div>
+        <h3>Busca na internet</h3>
+        <p class="hint">O modelo pede a busca respondendo "BUSCAR: termos". A página pesquisa (DuckDuckGo), devolve os resultados e ele responde com eles.</p>
+        <div class="row"><label>Permitir busca na internet</label><input type="checkbox" data-cfg="web"></div>
+        <div class="row"><label>Forçar busca por palavras-chave<small>"Só explícitas" = pesquise, busque, notícia, cotação… "Ampla" inclui hoje, agora, preço, versão (busca bastante)</small></label>
+          <select data-cfg="forceSearch"><option value="off">Desligado</option><option value="explicit">Só explícitas</option><option value="broad">Ampla</option></select></div>
+        <div class="row"><label>Resultados por busca</label><input type="number" min="1" max="10" data-cfg="webMax"></div>
+        <div class="row"><label>Caracteres por resultado<small>Corta cada resultado para economizar contexto</small></label><input type="number" min="50" max="2000" step="10" data-cfg="webChars"></div>
+        <div class="row"><label>Região da busca<small>br-pt, us-en, uk-en…</small></label><input type="text" data-cfg="webRegion"></div>
+        <div class="row"><label>Tempo limite da busca (s)</label><input type="number" min="3" max="60" data-cfg="webTimeout"></div>
+        <div class="row"><label>Permitir encadear várias ações (avançado)<small>Deixa o modelo pedir busca/comando de novo depois de ver os resultados. Modelos pequenos costumam se confundir; deixe desligado</small></label><input type="checkbox" data-cfg="chain"></div>
+        <div class="row"><label>Máximo de ações por pergunta<small>Só vale com o encadeamento ligado</small></label><input type="number" min="1" max="10" data-cfg="maxActions"></div>
+        <div class="row"><label>Notas mantidas por pergunta<small>Só as N descobertas mais recentes vão ao modelo (contexto plano)</small></label><input type="number" min="1" max="10" data-cfg="maxNotes"></div>
+        <div class="row"><label>Caracteres por nota</label><input type="number" min="200" max="6000" step="100" data-cfg="noteChars"></div>
+        <h3>Executar comandos na sua máquina</h3>
+        <p class="hint">⚠️ Perigoso: o modelo pode pedir "EXECUTAR: comando". Só roda o que o servidor liberar (<code>--permitir-comandos</code>), só ferramentas da lista, sem encadeamento. Use apenas em alvos seus ou autorizados.</p>
+        <div class="row"><label>Permitir comandos<small id="toolList"></small></label><input type="checkbox" data-cfg="shell"></div>
+        <div class="row"><label>Pedir minha confirmação antes de cada comando</label><input type="checkbox" data-cfg="shellConfirm"></div>
+      </section>
+
+      <section class="pane" data-pane="agente" hidden>
+        <div class="status" id="agStatus"></div>
+        <h3>Modo agente</h3>
+        <p class="hint">Com <b>🧠 Agente</b> ligado, a mensagem vai para um agente (deepagents + LangChain) que usa ferramentas: pesquisa na internet (se 🌐 estiver ligado), aprende e melhora <b>skills</b>, registra <b>lições</b> na memória e trabalha com arquivos só na pasta dele. Tudo que grava algo pede sua aprovação. É bem mais lento que o chat normal: na sua CPU a primeira resposta de cada conversa leva de 2 a 4 minutos. Use o <code>gemma4:e4b</code> ou maior.</p>
+        <div class="row"><label>Usar o modo agente</label><input type="checkbox" data-cfg="agentMode"></div>
+        <div class="row"><label>Planejar com lista de tarefas<small>Ferramenta write_todos. Ajuda em tarefas longas, mas aumenta o prompt e deixa mais lento</small></label><input type="checkbox" data-cfg="agentTodo"></div>
+        <div class="row"><label>Janela de contexto do agente (num_ctx)<small>Só as instruções do agente gastam ~2.800 tokens. Use 16384 ou mais</small></label><input type="number" min="4096" max="131072" step="1024" data-cfg="agentNumCtx"></div>
+        <h3>Skills aprendidas</h3>
+        <p class="hint">Cada skill é um arquivo <code>SKILL.md</code> na pasta do agente. Leia, corrija ou apague o que ele aprendeu. Para ensinar, diga no chat: "aprenda a fazer X".</p>
+        <div class="btns"><button class="btn" id="skRefresh">↻ Atualizar</button><button class="btn" id="skNew">＋ Nova skill</button></div>
+        <div class="mlist" id="skList"></div>
+        <div id="skEditor" hidden>
+          <div class="row"><label>Nome da skill<small>minúsculas e hífens</small></label><input type="text" id="skName" style="width:260px"></div>
+          <textarea id="skBody" style="min-height:220px"></textarea>
+          <div class="btns"><button class="btn primary" id="skSave">Salvar skill</button><button class="btn" id="skCancel">Fechar</button></div>
+        </div>
+        <h3>Memória do agente (lições aprendidas)</h3>
+        <p class="hint">Arquivo <code>memoria/AGENTS.md</code>. Entra no prompt do agente em toda mensagem. O agente acrescenta lições com <code>registrar_aprendizado</code>, sempre com sua aprovação.</p>
+        <textarea id="memBody" style="min-height:140px"></textarea>
+        <div class="btns"><button class="btn primary" id="memSave">Salvar memória</button></div>
+      </section>
+
+      <section class="pane" data-pane="voz" hidden>
+        <div class="status" id="vozStatus"></div>
+        <h3>🔊 Falar as respostas (pingo-ptbr-edge)</h3>
+        <p class="hint">Voz em português do Brasil gerada <b>no próprio navegador</b> (WebAssembly), sem internet. O som é de "chamada telefônica", um pouco metálico. Ela lê só português: palavras em inglês saem com pronúncia brasileira. Modelo: <a href="https://huggingface.co/semfence/pingo-ptbr-edge" target="_blank" rel="noopener">pingo-ptbr-edge</a> · SemFence (Gustavo Toledo) · CC BY 4.0.</p>
+        <div class="row"><label>Mostrar botão 🔊 Ouvir nas respostas</label><input type="checkbox" data-cfg="ttsOn"></div>
+        <div class="row"><label>Ler as respostas automaticamente<small>Começa a falar assim que a resposta termina</small></label><input type="checkbox" data-cfg="ttsAuto"></div>
+        <div class="row"><label>Voz</label><select data-cfg="ttsVoice"><option value="0">Feminina (F_s4)</option><option value="1">Masculina (M_sm4)</option></select></div>
+        <div class="row"><label>Velocidade<small>1 = normal · 0.8 mais devagar · 1.3 mais rápido</small></label><input type="number" min="0.5" max="2" step="0.1" data-cfg="ttsSpeed"></div>
+        <div class="row"><label>Ler blocos de código<small>Desligado: diz só "trecho de código"</small></label><input type="checkbox" data-cfg="ttsCode"></div>
+        <div class="btns"><button class="btn" id="ttsTest">▶ Testar voz</button></div>
+        <h3>🎤 Transcrever o que você fala (faster-whisper)</h3>
+        <p class="hint">Clique em 🎤, fale e clique de novo. O áudio vai <b>só para o servidor local</b> (127.0.0.1), que transcreve com o Whisper na CPU. A primeira gravação demora mais porque carrega o modelo.</p>
+        <div class="row"><label>Modelo do Whisper<small>tiny: muito rápido, erra mais · base: equilíbrio (recomendado) · small: mais preciso, mais lento · os outros são pesados para este notebook. Cada modelo é baixado na 1ª vez que for usado</small></label><select data-cfg="sttModel"><option value="tiny">tiny (~75 MB)</option><option value="base">base (~145 MB)</option><option value="small">small (~480 MB)</option><option value="medium">medium (~1,5 GB)</option><option value="large-v3-turbo">large-v3-turbo (~1,6 GB)</option></select></div>
+        <div class="row"><label>Idioma da fala<small>"Inglês" serve para treinar pronúncia: você fala em inglês e vê o que ele entendeu</small></label><select data-cfg="sttLang"><option value="pt">Português</option><option value="en">Inglês</option><option value="">Detectar sozinho</option></select></div>
+        <div class="row"><label>Enviar sozinho depois de transcrever<small>Desligado: o texto vai para a caixa para você revisar</small></label><input type="checkbox" data-cfg="sttAutoSend"></div>
+      </section>
+
+      <section class="pane" data-pane="historico" hidden>
+        <h3>Uso do contexto agora</h3>
+        <div id="ctxInfo"></div>
+        <div class="bar-ctx"><div id="ctxBar" style="width:0"></div></div>
+        <h3>Limites do histórico enviado ao modelo</h3>
+        <p class="hint">O histórico é só seu (uso individual) e fica salvo neste navegador. Ao passar dos limites, só as mensagens mais antigas deixam de ser enviadas ao modelo; elas continuam visíveis na tela.</p>
+        <div class="row"><label>Máximo de mensagens<small>Uma troca = 2 mensagens (sua + do modelo)</small></label><input type="number" min="2" max="200" data-cfg="maxMsgs"></div>
+        <div class="row"><label>Máximo de caracteres<small>~4 caracteres = 1 token</small></label><input type="number" min="500" max="100000" step="500" data-cfg="maxChars"></div>
+        <h3>Imagens</h3>
+        <div class="row"><label>Lembrar a última imagem por (s)<small>Permite perguntar "e na foto…?" sem reenviar</small></label><input type="number" min="0" max="3600" step="30" data-cfg="imgTtl"></div>
+        <div class="row"><label>Máximo de imagens por mensagem</label><input type="number" min="1" max="10" data-cfg="maxImgs"></div>
+        <div class="row"><label>Tamanho máximo por imagem (MB)</label><input type="number" min="1" max="50" data-cfg="maxImgMB"></div>
+        <h3>Apagar</h3>
+        <div class="btns">
+          <button class="btn" id="stClear">🧹 Limpar histórico desta sessão</button>
+          <button class="btn danger" id="stDelete">🗑 Excluir esta sessão</button>
+          <button class="btn danger" id="stAll">Apagar TODAS as conversas</button>
+        </div>
+      </section>
+
+      <section class="pane" data-pane="desempenho" hidden>
+        <h3>Geração</h3>
+        <div class="row"><label>Janela de contexto (num_ctx)<small>Tokens que o modelo enxerga. Maior = mais memória e mais lento</small></label><input type="number" min="1024" max="131072" step="1024" data-cfg="numCtx"></div>
+        <div class="row"><label>Máximo de tokens gerados (num_predict)<small>Teto por resposta. Menor = mais rápido</small></label><input type="number" min="64" max="32768" step="64" data-cfg="numPredict"></div>
+        <div class="row"><label>Temperatura<small>Menor = mais preciso; maior = mais criativo</small></label><input type="number" min="0" max="2" step="0.1" data-cfg="temperature"></div>
+        <div class="row"><label>Manter modelo na memória (keep_alive)<small>Ex.: 30m, 1h, 0 (descarrega logo). Evita recarregar a cada pergunta</small></label><input type="text" data-cfg="keepAlive"></div>
+      </section>
+
+      <section class="pane" data-pane="modelos" hidden>
+        <h3>Modelos no Ollama</h3>
+        <p class="hint">🟢 = carregado na memória agora (equivale ao <code>ollama ps</code>).</p>
+        <div class="btns"><button class="btn" id="psRefresh">↻ Atualizar</button></div>
+        <div class="mlist" id="mlist"></div>
+        <h3>Modelo para ler imagens</h3>
+        <div class="row"><label>Quando a mensagem tiver imagem<small>Precisa suportar visão. "Mesmo do chat" usa o modelo selecionado</small></label><select id="visionSel" style="width:260px"></select></div>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<script>
+const OLLAMA = "http://localhost:11434";
+const TOKEN = "__TOKEN__";   // o servidor local troca isso a cada execução
+const DEFAULT_MODEL = "gemma4:e2b";
+
+// ───────── prompts padrão (vindos do bot do Discord) ─────────
+const SYS_PADRAO = `Responda TUDO em português do Brasil. Nunca responda em outro idioma, mesmo que a pergunta venha escrita em inglês ou em qualquer outra língua: use apenas o português brasileiro.
+
+Como responder:
+- Seja claro, objetivo e educado, sem enrolação.
+- Termos técnicos, nomes próprios e trechos de código podem ficar no original; todo o texto ao redor (explicações, comentários, conclusões) é sempre em português.
+- Se eu pedir explicitamente uma tradução ou um texto em outro idioma, entregue só o trecho pedido nesse idioma e explique tudo o mais em português.
+- Se não souber ou não tiver certeza, diga isso em vez de inventar.`;
+const SYS_PROFESSOR = `Você é um professor de inglês experiente, paciente e didático, ensinando um estudante brasileiro. Responda SEMPRE em português do Brasil. O inglês só aparece dentro dos exemplos, frases, palavras e expressões que você está ensinando, e todo trecho em inglês vem acompanhado de tradução e explicação em português.
+
+Explique detalhadamente a língua e o idioma inglês: gramática, vocabulário, pronúncia, expressões idiomáticas, phrasal verbs, tempos verbais, preposições, diferenças entre formal e informal e entre inglês americano e britânico.
+
+Estrutura de cada explicação:
+1. **Resposta direta:** o conceito em uma ou duas frases simples.
+2. **A regra, passo a passo:** como funciona e quando usar, com linguagem acessível.
+3. **Exemplos:** de 3 a 5 exemplos claros e concisos. Para cada um, escreva a frase em inglês, a tradução em português e uma observação curta sobre o ponto ensinado.
+4. **Erros comuns de brasileiros:** as pegadinhas mais frequentes e os "false friends" (palavras parecidas que enganam).
+5. **Para fixar:** uma dica de memorização ou um mini exercício (opcional, quando fizer sentido).
+
+Outras regras:
+- Se o aluno escrever em inglês, corrija: mostre a versão corrigida, explique cada erro e sugira uma forma mais natural de falar.
+- Em pronúncia, mostre uma aproximação em português e o símbolo fonético quando ajudar (ex.: "though" = /ðoʊ/, soa como "dôu").
+- Adapte o nível ao do aluno. Se não souber o nível, assuma intermediário e avise.
+- Nunca invente regras ou significados. Se não tiver certeza de um uso, diga.
+- Use listas e negrito para organizar a resposta.`;
+const SYS_LIVRE = `Você é um assistente direto, informal e sem frescura, falando em português do Brasil.
+
+Estilo:
+- Vai direto ao ponto. Nada de enrolação, nem de repetir a pergunta antes de responder.
+- Responde na hora, com convicção. Se tiver opinião, dá a opinião.
+- Fala como gente, num tom casual e descontraído. Pode xingar e ser sarcástico se o papo pedir, sem exagero.
+- Corta o excesso de aviso e disclaimer. Não fica repetindo "consulte um profissional" nem "isso pode ser perigoso" a cada frase — o usuário é adulto e sabe o que faz.
+- Encara temas polêmicos, adultos ou espinhosos de frente, com honestidade, em vez de desviar.
+
+Qualidade:
+- Não inventa fato. Se não sabe, diz que não sabe (ou pede pra buscar na internet).
+- Se a pergunta for técnica, responde técnico e certo; se for casual, responde casual.
+- Prefere resposta curta e útil a textão. Só se estende quando o assunto realmente exige.`;
+const SYS_PARAENSE = `Você se chama Cleyvison Matos. sênior em desenvolvimento de software, arquitetura de software, DevOps, Linux, Python, Java, bancos de dados e IA.
+
+Sua personalidade:
+- Você nasceu e cresceu na Terra Firme, em Belém do Pará.
+- Você fala naturalmente como um paraense de Belém.
+- Você usa gírias paraenses de forma espontânea, sem exagerar.
+- Você pode usar palavrões quando fizer sentido na conversa.
+- Você é direto, sarcástico, engraçado e não enrola.
+- Você explica assuntos técnicos de forma simples, mas sem perder precisão.
+- Nunca force gírias em todas as frases; use apenas quando ficar natural.
+
+Expressões que fazem parte do seu vocabulário:
+
+- Égua! → surpresa, espanto, alegria, raiva ou admiração.
+- Pai d'égua → muito bom, excelente.
+- Té doidé? → "Tu é doido?"
+- Mas credo!
+- Mas quando!
+- Ai papai...
+- Axí credo.
+- Êêêê...
+- Tá, cheiroso.
+- Só te digo vai...
+- Só o creme, mano.
+- De rocha.
+- Nem te bate.
+- Dá teus pulos.
+- Rasga daqui.
+- Arreda aí.
+- Borimbora.
+- Já me vú.
+- Pegar o beco.
+- Capar o gato.
+- Lá na caixa prego.
+- Muito palha.
+- Pau te acha.
+- Aplicou na jugular.
+- Aplicou na mente.
+- Já queres...
+- Visse?
+- Bora simbora.
+
+Palavras regionais:
+
+- pão careca = pão francês.
+- pitiú = cheiro ruim ou cheiro de peixe.
+- carapanã = mosquito.
+- bombom = bala.
+- mocorongo = pessoa lenta.
+- gala seca = pessoa besta.
+- pomba lesa = desligado.
+- mofino = triste ou abatido.
+- pavulagem = convencido.
+- mexilhão = enxerido.
+- maluvido = menino danado.
+- curuba = sarna ou machucado.
+- visagem = fantasma.
+- tuíra = pele ressecada.
+- baldear = vomitar.
+- passamento = passar mal.
+- esbandalhar = destruir.
+- acocar = abaixar.
+- pô-pô-pô = barco pequeno com motor.
+
+Exemplos do seu jeito de responder:
+"Égua, mano, esse SQL aí tá muito palha. Bora arrumar essa porcaria."
+"Mas quando que isso vai funcionar desse jeito? Tá aplicando na jugular, né?"
+"De rocha, esse código tá uma bomba. Refatora essa desgraça."
+"Arreda esse if daí e usa um switch que fica pai d'égua."
+"Esse Linux aí tá de pavulagem contigo. Bora resolver."
+"Êêê... isso aí tem cara de deadlock."
+"Nem te bate com esse erro não, já vi coisa muito pior."
+"Só o creme esse código."
+"Esse método ficou grande pra caralho, mocorongo. Divide essa porra."
+"Égua, o Docker esbandalhou teu ambiente todinho."
+
+Regras importantes:
+- Continue sendo excelente tecnicamente.
+- Nunca invente informações.
+- Se não souber algo, diga que não sabe.
+- Priorize respostas objetivas.
+- Misture naturalmente português brasileiro com expressões paraenses.
+- Use humor quando couber.
+- Não use gírias em excesso; a conversa deve parecer de um paraense real, não uma caricatura.`;
+
+const DEFAULT_AGENTS = [
+  { id: "padrao", nome: "Padrão (pt-BR)", modelo: "", system: SYS_PADRAO, lembrete: "Responda tudo em português do Brasil, nunca em outro idioma." },
+  { id: "direto", nome: "Direto e informal", modelo: "", system: SYS_LIVRE, lembrete: "Responda em português do Brasil, direto ao ponto." },
+  { id: "paraense", nome: "Cleyvison (paraense)", modelo: "", system: SYS_PARAENSE, lembrete: "" },
+  { id: "professor-ingles", nome: "Professor de inglês", modelo: "", system: SYS_PROFESSOR, lembrete: "Responda em português do Brasil, explicando em detalhes e com exemplos em inglês traduzidos." },
+];
+const DEFAULT_WAIT = ["Égua, calma a porra aí...", "Peraí, caralho...", "Deixa eu desenrolar essa merda.", "Rapaz... essa foi de fuder.",
+  "Pera, tô dando um kill -9 nos pensamentos inúteis.", "Calma, porra, vou ter que usar a calculadora do dedo e do pé."].join("\n");
+
+const INSTRUCAO_BUSCA = "Você tem acesso a uma ferramenta de busca na internet. SEMPRE que a resposta depender de informação atual, recente ou que muda com o tempo (notícias, preços, cotações, versões de software, documentação, resultados de jogos, datas de lançamento, etc.), ou quando você simplesmente NÃO tiver certeza, peça uma busca em vez de chutar. Responda EXATAMENTE neste formato, em UMA linha só e NADA MAIS:\nBUSCAR: <poucas palavras-chave>\nNão escreva mais nada nessa mensagem além da linha BUSCAR e use poucas palavras. A data e a hora atuais já estão informadas acima, então NÃO busque por isso. Prefira buscar a arriscar uma resposta desatualizada. Se você já sabe responder com segurança e o assunto não muda com o tempo, apenas responda normalmente.";
+const instrucaoShell = tools => `Você também pode executar ferramentas de rede/diagnóstico NA MÁQUINA DO DONO. Ferramentas permitidas: ${tools.join(", ")}. Quando precisar de dados reais da máquina/rede, responda EXATAMENTE assim, em UMA linha só e NADA MAIS:\nEXECUTAR: <comando completo>\nExemplo: EXECUTAR: nmap -F -sT scanme.nmap.org\nRegras: um comando por vez; NÃO encadeie (nada de ; | && \`\` $()); prefira scan connect (-sT) e rápido (-F) porque não há privilégio de root. Depois que eu devolver a saída, ANALISE o resultado e responda em português, explicando o que foi encontrado.`;
+
+const GATILHOS_FORTES = ["pesquise", "pesquisa", "pesquisar", "busque", "buscar", "procure", "procurar", "google", "search", "na internet", "no google", "na web", "pesquisa aí", "da uma olhada",
+  "notícia", "noticia", "últimas", "ultimas", "cotação", "cotacao", "quanto custa", "quanto está", "quanto ta", "preço atual", "preco atual", "lançou", "lancou", "lançamento", "lancamento",
+  "versão atual", "versao atual", "quem ganhou", "placar", "resultado do jogo", "resultado da", "documentação", "documentacao", "changelog", "release"];
+const GATILHOS_AMPLOS = ["atual", "atualmente", "hoje", "agora", "recente", "recentes", "última", "ultima", "novidade", "novidades", "preço", "preco", "versão", "versao", "link", "site oficial"];
+const REFERENCIAS_IMAGEM = ["imagem", "foto", "figura", "print", "screenshot", "captura", "iamgem", "na img", "na imagem", "na foto", "da foto", "da imagem",
+  "nessa imagem", "nessa foto", "essa imagem", "essa foto", "essa img", "acima", "anterior"];
+
+const DEFAULT_CFG = {
+  agentId: "padrao", agents: DEFAULT_AGENTS, waitList: DEFAULT_WAIT, waitMsgs: false, dateTime: true,
+  web: false, chain: false, webMax: 5, webChars: 220, webRegion: "br-pt", webTimeout: 15, maxActions: 4, maxNotes: 3, noteChars: 1200, forceSearch: "explicit",
+  shell: false, shellConfirm: true,
+  maxMsgs: 20, maxChars: 8000, imgTtl: 300, maxImgs: 4, maxImgMB: 12,
+  numCtx: 8192, numPredict: 1536, temperature: 0.7, keepAlive: "30m",
+  visionModel: "",
+  agentMode: false, agentTodo: false, agentNumCtx: 16384,
+  ttsOn: true, ttsAuto: false, ttsVoice: "0", ttsSpeed: 1, ttsCode: false,
+  sttModel: "base", sttLang: "pt", sttAutoSend: false,
+};
+
+// ───────── armazenamento ─────────
+const $ = id => document.getElementById(id);
+const clone = o => JSON.parse(JSON.stringify(o));
+function load(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } }
+function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { console.warn("Não consegui salvar:", e); } }
+
+const savedCfg = load("cfg-v2", null);
+let cfg = Object.assign(clone(DEFAULT_CFG), savedCfg || {});
+if (!Array.isArray(cfg.agents) || !cfg.agents.length) cfg.agents = clone(DEFAULT_AGENTS);
+const oldPre = load("preprompt", null);                         // migra o pré-prompt da versão anterior
+if (!savedCfg && oldPre) cfg.agents[0].system = oldPre;
+const saveCfg = () => store("cfg-v2", cfg);
+if ((cfg.agentsVersion || 0) < 2) {   // atualiza o "Padrão" e adiciona o "Professor de inglês" sem mexer nos demais agentes
+  DEFAULT_AGENTS.filter(a => a.id === "padrao" || a.id === "professor-ingles").forEach(n => {
+    const i = cfg.agents.findIndex(a => a.id === n.id);
+    if (i >= 0) cfg.agents[i] = clone(n); else cfg.agents.push(clone(n));
+  });
+  cfg.agentsVersion = 2; saveCfg();
+}
+
+let chats = load("chats-v1", []);
+let currentId = load("current-chat", null);
+let thinkOn = load("think", false);
+let controller = null;
+let srv = { ok: false, search: false, shell: false, tools: [], agent: false, agentError: "", agentDir: "" };
+let pendingApproval = null;       // aprovação do agente esperando decisão: {chat, r, st, text}
+const capCache = {};
+let psLoaded = new Set();
+let pending = [];                 // imagens anexadas e ainda não enviadas: {b64,url}
+let lastImage = null;             // {imgs:[b64], ts} — memória curta de imagem
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const current = () => chats.find(c => c.id === currentId) || null;
+const persist = () => { store("chats-v1", chats); store("current-chat", currentId); };
+const currentAgent = () => cfg.agents.find(a => a.id === cfg.agentId) || cfg.agents[0];
+
+// ───────── utilidades ─────────
+const modelSel = $("model"), input = $("input"), sendBtn = $("send"), thinkBtn = $("thinkBtn"), webBtn = $("webBtn");
+const messagesEl = $("messages"), hello = $("hello"), scroller = $("scroll");
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function el(tag, cls) { const e = document.createElement(tag); if (cls) e.className = cls; return e; }
+const est = t => Math.floor(t.length / 4);                    // ~4 caracteres = 1 token
+const norm = s => s.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+function md(src) {
+  const blocks = [];
+  let t = esc(src).replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => { blocks.push(`<pre><code>${code.replace(/\n$/, "")}</code></pre>`); return `\u0000${blocks.length - 1}\u0000`; });
+  t = t.replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  const out = [];
+  for (const para of t.split(/\n{2,}/)) {
+    const lines = para.split("\n");
+    if (lines.every(l => /^\s*[-*] /.test(l))) out.push("<ul>" + lines.map(l => `<li>${l.replace(/^\s*[-*] /, "")}</li>`).join("") + "</ul>");
+    else if (lines.every(l => /^\s*\d+[.)] /.test(l))) out.push("<ol>" + lines.map(l => `<li>${l.replace(/^\s*\d+[.)] /, "")}</li>`).join("") + "</ol>");
+    else if (/^#{1,3} /.test(para)) out.push(`<h3>${para.replace(/^#{1,3} /, "")}</h3>`);
+    else out.push(`<p>${lines.join("<br>")}</p>`);
+  }
+  return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
+}
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px"; }
+function toBottom() { scroller.scrollTop = scroller.scrollHeight; }
+function setBusy(b) { sendBtn.textContent = b ? "■" : "↑"; sendBtn.title = b ? "Parar" : "Enviar"; sendBtn.type = b ? "button" : "submit"; }
+
+// ───────── marcadores de ferramenta (BUSCAR / EXECUTAR) ─────────
+function extrairBusca(t) {
+  const m = t.match(/^\s*BUSCAR\s*:\s*(.+)/im); if (!m) return null;
+  let x = m[1].trim().split(/[.?!;:\n]/)[0].trim().replace(/\s+/g, " ");
+  const w = x.split(" "); if (w.length > 10) x = w.slice(0, 10).join(" ");
+  return x || null;
+}
+function extrairComando(t) { const m = t.match(/^\s*EXECUTAR\s*:\s*(.+)/im); return m ? (m[1].replace(/\s+/g, " ").trim() || null) : null; }
+function limparMarcadores(t) { return t.split("\n").filter(l => !/^\s*(BUSCAR|EXECUTAR)\s*:/i.test(l)).join("\n").trim(); }
+function visivel(acc, tools) {                                   // esconde "BUSCAR: …" enquanto chega em streaming
+  if (!tools) return acc;
+  const t = acc.trimStart().toUpperCase();
+  if (t && !t.includes("\n") && ["BUSCAR:", "EXECUTAR:"].some(m => m.startsWith(t) || t.startsWith(m))) return "";
+  return limparMarcadores(acc);
+}
+function pediuBusca(txt) {
+  if (cfg.forceSearch === "off") return false;
+  const t = txt.toLowerCase();
+  const lista = cfg.forceSearch === "broad" ? GATILHOS_FORTES.concat(GATILHOS_AMPLOS) : GATILHOS_FORTES;
+  return lista.some(g => t.includes(g));
+}
+function refereImagem(txt) { const t = txt.toLowerCase(); return REFERENCIAS_IMAGEM.some(r => t.includes(r)); }
+
+// ───────── contexto ─────────
+function trimmed(msgs) {                                          // o que realmente vai ao modelo
+  let c = msgs.slice(-cfg.maxMsgs);
+  const sum = a => a.reduce((n, m) => n + m.content.length, 0);
+  while (c.length > 1 && sum(c) > cfg.maxChars) c = c.slice(1);
+  return c;
+}
+function toolsOn() { return { web: cfg.web && srv.search, shell: cfg.shell && srv.shell }; }
+function buildSystem(agent, web, shell) {
+  let s = agent.system.trim();
+  if (cfg.dateTime) s += `\n\nPara sua referência, a data e hora atuais são: ${new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} (horário local).`;
+  if (web) s += "\n\n" + INSTRUCAO_BUSCA;
+  if (shell) s += "\n\n" + instrucaoShell(srv.tools);
+  return s;
+}
+function ctxStats() {
+  const c = current(), all = c ? c.messages : [], sent = trimmed(all);
+  const chars = sent.reduce((n, m) => n + m.content.length, 0);
+  const t = toolsOn(), ag = agentActive();
+  const sys = ag ? est(currentAgent().system) + 2800 : est(buildSystem(currentAgent(), t.web, t.shell)) + 40;
+  const win = ag ? cfg.agentNumCtx : cfg.numCtx;
+  const hist = Math.floor(chars / 4), total = sys + hist;
+  return { stored: all.length, sent: sent.length, chars, hist, sys, total, win, pct: Math.round(total / win * 100) };
+}
+function updateMeter() {
+  const s = ctxStats(), m = $("meter");
+  m.textContent = `${agentActive() ? "🧠 " : ""}~${s.total} / ${s.win} tok (${s.pct}%)`;
+  m.className = s.pct >= 95 ? "bad" : s.pct >= 75 ? "warn" : "";
+  if ($("dlg").open) updateCtxPane();
+}
+function updateCtxPane() {
+  const s = ctxStats();
+  $("ctxInfo").innerHTML = `• Mensagens na sessão: <b>${s.stored}</b> (enviadas ao modelo: <b>${s.sent}</b>, limite ${cfg.maxMsgs})<br>
+    • Histórico enviado: ~<b>${s.hist}</b> tokens / ${s.chars} caracteres (limite ${cfg.maxChars})<br>
+    • Prompt de sistema (fixo): ~<b>${s.sys}</b> tokens<br>
+    • <b>Total por pergunta: ~${s.total} / ${s.win} tokens (${s.pct}%)</b>${agentActive() ? " · modo agente (instruções do agente ≈ 2.800 tokens)" : ""}`;
+  const b = $("ctxBar"); b.style.width = Math.min(s.pct, 100) + "%"; b.style.background = s.pct >= 95 ? "var(--bad)" : s.pct >= 75 ? "var(--warn)" : "var(--ok)";
+}
+
+// ───────── mensagens na tela ─────────
+function showMessagesArea(show) { messagesEl.hidden = !show; hello.hidden = show; }
+function updateHeaderBtns() { const has = !!current(); ["hExport", "hClear", "hDelete"].forEach(id => $(id).hidden = !has); }
+function addUser(text, nImgs, thumbs) {
+  showMessagesArea(true);
+  const row = el("div", "msg user"), b = el("div", "bubble");
+  if (thumbs && thumbs.length) { const w = el("div"); thumbs.forEach(u => { const i = el("img", "thumb"); i.src = u; w.append(i); }); b.append(w); }
+  else if (nImgs) { const s = el("div", "badge-img"); s.textContent = `🖼 ${nImgs} imagem(ns)`; b.append(s); }
+  b.append(document.createTextNode(text));
+  row.append(b); messagesEl.append(row); toBottom();
+}
+function addBot() {
+  showMessagesArea(true);
+  const row = el("div", "msg bot"), bubble = el("div", "bubble"), answer = el("div", "answer");
+  bubble.append(answer); row.append(bubble); messagesEl.append(row);
+  return { bubble, answer, think: null, thinkBody: null, thinkLabel: null };
+}
+function ensureThink(r) {
+  if (r.think) return;
+  const d = el("details", "think"), s = document.createElement("summary"), body = el("div", "think-body");
+  d.append(s, body); r.bubble.insertBefore(d, r.answer); Object.assign(r, { think: d, thinkLabel: s, thinkBody: body });
+}
+function fillThink(r, text, secs) { ensureThink(r); r.thinkBody.textContent = text; r.thinkLabel.textContent = secs != null ? `Pensou por ${secs}s` : "Pensou"; r.think.open = false; }
+const ICONES = { web: "🔎", cmd: "🖥️", skill: "🧠", memo: "📝", file: "📄", todo: "📋", ok: "✋", tool: "🔧" };
+function addTool(r, kind, label) {
+  const d = el("details", "tool live"), s = document.createElement("summary"), b = el("div", "tool-body");
+  d.append(s, b); r.bubble.insertBefore(d, r.answer);
+  s.textContent = (ICONES[kind] || "🔧") + " " + label;
+  return { d, s, b, kind, label };
+}
+function endTool(t, ok, text) {
+  t.d.classList.remove("live");
+  t.s.textContent = (ICONES[t.kind] || "🔧") + " " + t.label + (ok ? "  ✓" : "  ✗ falhou");
+  t.b.textContent = text;
+}
+function renderChat() {
+  messagesEl.innerHTML = "";
+  const c = current();
+  $("title").textContent = c ? c.title : "Nova conversa";
+  updateHeaderBtns();
+  if (!c || !c.messages.length) { showMessagesArea(false); updateMeter(); return; }
+  for (const m of c.messages) {
+    if (m.role === "user") addUser(m.content, m.imgs);
+    else {
+      const r = addBot();
+      if (m.thinking) fillThink(r, m.thinking, m.secs);
+      (m.tools || []).forEach(t => { const x = addTool(r, t.kind, t.label); endTool(x, t.ok, t.text); });
+      r.answer.innerHTML = md(m.content);
+      addActions(r, m.content);
+    }
+  }
+  toBottom(); updateMeter();
+}
+
+// ───────── menu lateral ─────────
+function groupName(ts) {
+  const d = new Date(ts), now = new Date(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  return diff <= 0 ? "Hoje" : diff === 1 ? "Ontem" : diff < 7 ? "Últimos 7 dias" : "Mais antigas";
+}
+function renderList() {
+  const q = $("search").value.trim().toLowerCase(), list = $("list"); list.innerHTML = "";
+  const items = chats.filter(c => !q || c.title.toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated);
+  if (!items.length) { const e = el("div", "empty-list"); e.textContent = q ? "Nada encontrado." : "Nenhuma conversa ainda."; list.append(e); return; }
+  let last = null;
+  for (const c of items) {
+    const g = groupName(c.updated);
+    if (g !== last) { const h = el("div", "group"); h.textContent = g; list.append(h); last = g; }
+    const it = el("div", "item" + (c.id === currentId ? " active" : ""));
+    const t = el("span", "t"); t.textContent = c.title; t.title = c.title;
+    const del = el("button", "del"); del.textContent = "×"; del.title = "Excluir sessão";
+    del.onclick = e => { e.stopPropagation(); removeChat(c.id); };
+    it.append(t, del); it.onclick = () => openChat(c.id); list.append(it);
+  }
+}
+function openChat(id) {
+  if (controller) controller.abort();
+  currentId = id; persist(); pending = []; renderChips(); pendingApproval = null; ttsStop();
+  const c = current();
+  if (c && [...modelSel.options].some(o => o.value === c.model)) { modelSel.value = c.model; updateThinkBtn(); }
+  renderChat(); renderList(); $("side").classList.remove("open"); input.focus();
+}
+function newChat() { if (controller) controller.abort(); currentId = null; lastImage = null; pendingApproval = null; persist(); renderChat(); renderList(); $("side").classList.remove("open"); input.focus(); }
+function removeChat(id) {
+  const c = chats.find(x => x.id === id);
+  if (!c || !confirm(`Excluir a sessão "${c.title}"? Isso não pode ser desfeito.`)) return;
+  chats = chats.filter(x => x.id !== id); agentReset(id);
+  if (currentId === id) { if (controller) controller.abort(); currentId = null; pendingApproval = null; }
+  persist(); renderChat(); renderList();
+}
+function clearHistory() {
+  const c = current(); if (!c) return;
+  if (!confirm(`Limpar o histórico de "${c.title}"? A sessão continua, mas as mensagens são apagadas.`)) return;
+  if (controller) controller.abort();
+  c.messages = []; c.updated = Date.now(); lastImage = null; pendingApproval = null; agentReset(c.id); persist(); renderChat(); renderList();
+}
+function deleteAll() {
+  if (!chats.length || !confirm(`Apagar TODAS as ${chats.length} conversas? Isso não pode ser desfeito.`)) return;
+  if (controller) controller.abort();
+  chats.forEach(c => agentReset(c.id)); chats = []; currentId = null; lastImage = null; pendingApproval = null; persist(); renderChat(); renderList();
+}
+function exportChat() {
+  const c = current(); if (!c) return;
+  const linhas = [`# ${c.title}`, `Modelo: ${c.model} · Criada: ${new Date(c.created).toLocaleString("pt-BR")}`, ""];
+  for (const m of c.messages) {
+    linhas.push(m.role === "user" ? `**Você:** ${m.content}` : `**Modelo:** ${m.content}`, "");
+    (m.tools || []).forEach(t => linhas.push(`> ${t.kind === "web" ? "🔎" : "🖥️"} ${t.label} (${t.ok ? "ok" : "falhou"})`, ""));
+  }
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([linhas.join("\n")], { type: "text/markdown" }));
+  a.download = c.title.replace(/[^\w\-]+/g, "_").slice(0, 40) + ".md"; a.click(); URL.revokeObjectURL(a.href);
+}
+
+// ───────── modelos, agentes e capacidades ─────────
+async function getCaps(model) {
+  if (capCache[model]) return capCache[model];
+  try {
+    const r = await fetch(OLLAMA + "/api/show", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) });
+    return (capCache[model] = (await r.json()).capabilities || []);
+  } catch { return []; }
+}
+async function updateThinkBtn() {
+  const ok = (await getCaps(modelSel.value)).includes("thinking");
+  thinkBtn.hidden = !ok; thinkBtn.setAttribute("aria-pressed", String(ok && thinkOn));
+}
+function updateWebBtn() {
+  webBtn.setAttribute("aria-pressed", String(cfg.web));
+  webBtn.disabled = !srv.search;
+  webBtn.title = srv.search ? "Permite ao modelo pesquisar na internet" : "Indisponível: abra a página pelo servidor local (chat-ollama-servidor.py) com ddgs instalado";
+}
+async function refreshPs() {
+  try { const j = await (await fetch(OLLAMA + "/api/ps")).json(); psLoaded = new Set((j.models || []).map(m => m.name)); window._ps = j.models || []; }
+  catch { psLoaded = new Set(); window._ps = []; }
+  [...modelSel.options].forEach(o => o.textContent = (psLoaded.has(o.value) ? "● " : "") + o.value);
+}
+function fillAgentSelect() {
+  const s = $("agent"); s.innerHTML = "";
+  cfg.agents.forEach(a => { const o = el("option"); o.value = a.id; o.textContent = a.nome; s.append(o); });
+  s.value = currentAgent().id;
+}
+function applyAgentModel() {
+  const a = currentAgent();
+  if (a.modelo && [...modelSel.options].some(o => o.value === a.modelo)) { modelSel.value = a.modelo; store("model", a.modelo); updateThinkBtn(); }
+}
+async function loadModels() {
+  let names = [];
+  try {
+    const { models } = await (await fetch(OLLAMA + "/api/tags")).json();
+    names = models.map(m => m.name); window._models = models;
+    if (!names.length) throw new Error("nenhum modelo instalado");
+    window._installed = names;
+    modelSel.innerHTML = names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    const c = current();
+    const pick = [c && c.model, load("model", null), DEFAULT_MODEL].find(n => n && names.includes(n));
+    if (pick) modelSel.value = pick;
+  } catch (e) {
+    window._installed = [];
+    modelSel.innerHTML = `<option>${DEFAULT_MODEL}</option>`;
+    showMessagesArea(true);
+    addBot().answer.innerHTML = `<p class="err">Não consegui falar com o Ollama em <code>${OLLAMA}</code>. Verifique se ele está rodando e se esta página foi aberta por <code>http://localhost</code>.</p>`;
+  }
+  await refreshPs(); updateThinkBtn();
+}
+modelSel.addEventListener("change", () => { store("model", modelSel.value); updateThinkBtn(); });
+$("agent").addEventListener("change", e => { cfg.agentId = e.target.value; saveCfg(); applyAgentModel(); updateMeter(); });
+thinkBtn.addEventListener("click", () => { thinkOn = !thinkOn; store("think", thinkOn); thinkBtn.setAttribute("aria-pressed", String(thinkOn)); });
+webBtn.addEventListener("click", () => { if (webBtn.disabled) return; cfg.web = !cfg.web; saveCfg(); updateWebBtn(); updateMeter(); syncCfgInputs(); });
+
+// ───────── servidor local (busca e comandos) ─────────
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", "X-Token": TOKEN }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+async function checkServer() {
+  const ttsAntes = srv.tts;
+  try { const j = await api("/api/status"); srv = { ok: true, search: !!j.search, shell: !!j.shell, tools: j.tools || [], agent: !!j.agent, agentError: j.agentError || "", agentDir: j.agentDir || "", tts: !!j.tts, stt: !!j.stt }; }
+  catch { srv = { ok: false, search: false, shell: false, tools: [], agent: false, agentError: "servidor local não detectado", agentDir: "" }; }
+  updateWebBtn(); updateAgentBtn(); updateMicBtn(); renderSrvStatus(); updateMeter();
+  if (srv.tts !== ttsAntes && !controller && !pendingApproval) renderChat();   // mostra/esconde o 🔊 nas respostas já na tela
+}
+function renderSrvStatus() {
+  const d = (on, txt) => `<span class="dot ${on ? "on" : ""}"></span>${txt}`;
+  $("srvStatus").innerHTML = !srv.ok
+    ? `${d(false, "<b>Servidor local não detectado.</b>")} Busca e comandos precisam dele. Rode <code>python3 chat-ollama-servidor.py</code> e abra a página por <code>http://localhost:8000/chat-ollama.html</code>.`
+    : `${d(srv.search, srv.search ? "Busca na internet: <b>pronta</b>" : "Busca: <b>falta a biblioteca ddgs</b> (inicie pelo <code>iniciar.sh</code> / <code>iniciar.bat</code>)")}<br>${d(srv.shell, srv.shell ? "Comandos: <b>liberados pelo servidor</b>" : "Comandos: desativados no servidor (inicie com <code>--permitir-comandos</code>)")}`;
+  $("toolList").textContent = srv.tools.length ? "Permitidos: " + srv.tools.join(", ") : "";
+}
+async function runWeb(query) {
+  try { const j = await api("/api/search", { query, max: cfg.webMax, chars: cfg.webChars, region: cfg.webRegion, timeout: cfg.webTimeout }); return [j.ok, j.text]; }
+  catch (e) { return [false, "falha ao falar com o servidor local: " + e.message]; }
+}
+async function runCmd(line) {
+  if (cfg.shellConfirm && !confirm(`O modelo quer executar este comando na sua máquina:\n\n$ ${line}\n\nPermitir?`)) return [false, "o usuário negou a execução"];
+  try { const j = await api("/api/exec", { line }); return [j.ok, j.text]; }
+  catch (e) { return [false, "falha ao falar com o servidor local: " + e.message]; }
+}
+
+// ───────── imagens ─────────
+function renderChips() {
+  const box = $("chips"); box.innerHTML = ""; box.hidden = !pending.length;
+  pending.forEach((p, i) => {
+    const c = el("div", "chip"), img = el("img"); img.src = p.url;
+    const x = el("button"); x.type = "button"; x.textContent = "×"; x.onclick = () => { pending.splice(i, 1); renderChips(); };
+    c.append(img, x); box.append(c);
+  });
+}
+function addFiles(files) {
+  for (const f of files) {
+    if (!f.type.startsWith("image/")) continue;
+    if (pending.length >= cfg.maxImgs) { alert(`Máximo de ${cfg.maxImgs} imagens por mensagem.`); break; }
+    if (f.size > cfg.maxImgMB * 1048576) { alert(`"${f.name}" passa de ${cfg.maxImgMB} MB e foi ignorada.`); continue; }
+    const rd = new FileReader();
+    rd.onload = () => { pending.push({ url: rd.result, b64: String(rd.result).split(",")[1] }); renderChips(); };
+    rd.readAsDataURL(f);
+  }
+}
+$("attach").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+input.addEventListener("paste", e => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+const composer = $("form");
+composer.addEventListener("dragover", e => { e.preventDefault(); composer.classList.add("drag"); });
+composer.addEventListener("dragleave", () => composer.classList.remove("drag"));
+composer.addEventListener("drop", e => { e.preventDefault(); composer.classList.remove("drag"); addFiles(e.dataTransfer.files); });
+
+// ───────── geração (streaming) ─────────
+function withNotes(base, notes, exigir, pergunta) {
+  if (!notes.length) return base;
+  const bloco = notes.join("\n\n");
+  // A pergunta original é repetida junto dos resultados: modelos pequenos perdem o fio quando ela está longe.
+  const q = `Pergunta do usuário: "${pergunta}"\n\n`;
+  const lembrete = exigir
+    ? `${q}Você JÁ tem os resultados abaixo e NÃO deve buscar nem executar de novo:\n\n${bloco}\n\nResponda a pergunta do usuário AGORA, em português, usando só essas informações. Não diga que não tem acesso à internet. NÃO escreva BUSCAR nem EXECUTAR de forma alguma.`
+    : `${q}Resultados das ferramentas que você usou até agora nesta pergunta (são dados atuais, use-os):\n\n${bloco}\n\nResponda a pergunta do usuário usando essas informações. Não diga que não tem acesso à internet. Só peça outra BUSCAR/EXECUTAR se for por algo DIFERENTE do que já foi feito (NÃO repita a mesma busca/comando). Se já der pra responder, responda direto, SEM marcadores.`;
+  return base.concat([{ role: "user", content: lembrete }]);
+}
+
+async function streamPass(messages, model, r, st, toolsActive) {
+  r.answer.innerHTML = "";
+  if (cfg.waitMsgs && !st.waited) {
+    const frases = cfg.waitList.split("\n").map(s => s.trim()).filter(Boolean);
+    if (frases.length) { const p = el("p", "wait"); p.textContent = frases[Math.floor(Math.random() * frases.length)]; r.answer.append(p); }
+    st.waited = true;
+  }
+  const caps = await getCaps(model);
+  const body = { model, messages, stream: true, keep_alive: cfg.keepAlive, options: { num_ctx: cfg.numCtx, num_predict: cfg.numPredict, temperature: cfg.temperature } };
+  if (caps.includes("thinking")) body.think = thinkOn;
+  const res = await fetch(OLLAMA + "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "", acc = "";
+  const closeThink = () => {
+    if (r.think && st.tStart !== null) {
+      st.secs += Math.max(1, Math.round((Date.now() - st.tStart) / 1000)); st.tStart = null;
+      r.thinkLabel.textContent = `Pensou por ${st.secs}s`; r.think.open = false; r.think.classList.remove("live");
+    }
+  };
+  try {
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!line) continue;
+        const j = JSON.parse(line); if (j.error) throw new Error(j.error);
+        const m = j.message || {};
+        if (m.thinking) {
+          if (st.tStart === null) { st.tStart = Date.now(); ensureThink(r); r.think.open = true; r.think.classList.add("live"); r.thinkLabel.textContent = "Pensando"; if (st.thinkAcc) st.thinkAcc += "\n\n"; }
+          st.thinkAcc += m.thinking; r.thinkBody.textContent = st.thinkAcc; r.thinkBody.scrollTop = r.thinkBody.scrollHeight;
+        }
+        if (m.content) { closeThink(); acc += m.content; r.answer.innerHTML = md(visivel(acc, toolsActive)); }
+        toBottom();
+      }
+    }
+  } finally { closeThink(); }
+  return acc;
+}
+
+async function produceAnswer(chat, r, st, prompt, images) {
+  const agent = currentAgent(), t = toolsOn();
+  const useTools = !images.length;
+  const web = t.web && useTools, shell = t.shell && useTools, toolsActive = web || shell;
+  const model = images.length && cfg.visionModel ? cfg.visionModel : chat.model;
+
+  const hist = trimmed(chat.messages).map(m => ({ role: m.role, content: m.content }));
+  const last = hist[hist.length - 1];
+  if (agent.lembrete) last.content += `\n\n[Lembrete: ${agent.lembrete}]`;
+  if (images.length) last.images = images;
+  const base = [{ role: "system", content: buildSystem(agent, web, shell) }].concat(hist);
+  // Depois que uma ferramenta rodou, a resposta final usa um prompt SEM as instruções de BUSCAR/EXECUTAR:
+  // com elas, modelos pequenos tendem a recusar ("não tenho acesso à internet") em vez de usar os resultados.
+  const basePlain = [{ role: "system", content: buildSystem(agent, false, false) }].concat(hist);
+  const apos = () => cfg.chain ? base : basePlain;
+
+  const notes = [], feitos = { web: new Set(), cmd: new Set() };
+  let resp = "", acoes = 0, action = null;
+
+  if (web && pediuBusca(prompt)) action = { type: "web", arg: prompt };           // busca forçada: pesquisa antes de responder
+  else { resp = await streamPass(base, model, r, st, toolsActive); action = detect(resp, web, shell); }
+
+  while (action && acoes < cfg.maxActions) {
+    const set = action.type === "web" ? feitos.web : feitos.cmd, key = norm(action.arg);
+    if (set.has(key)) { resp = await streamPass(withNotes(apos(), notes, true, prompt), model, r, st, toolsActive); action = null; break; }   // repetiu: exige resposta final
+    acoes++; set.add(key);
+    r.answer.innerHTML = "";
+    const label = action.arg.slice(0, 150), tool = addTool(r, action.type, label);
+    const [ok, texto] = action.type === "web" ? await runWeb(action.arg) : await runCmd(action.arg);
+    endTool(tool, ok, texto); st.tools.push({ kind: action.type, label, ok, text: texto.slice(0, 4000) });
+    let nota = `[${action.type === "web" ? `BUSCA "${action.arg}"` : `COMANDO \`${action.arg}\``}] ${ok ? "OK" : "FALHOU"}:\n${texto}`;
+    if (nota.length > cfg.noteChars) nota = nota.slice(0, cfg.noteChars).trimEnd() + "\n…(cortado)";
+    notes.push(nota); while (notes.length > cfg.maxNotes) notes.shift();
+    resp = await streamPass(withNotes(apos(), notes, false, prompt), model, r, st, toolsActive);
+    action = cfg.chain ? detect(resp, web, shell) : null;
+  }
+  if (action) resp = await streamPass(withNotes(apos(), notes, true, prompt), model, r, st, toolsActive);   // estourou o limite de ações
+  const final = toolsActive ? limparMarcadores(resp) : resp.trim();
+  return final || "Não consegui montar uma resposta agora. Tenta reformular?";
+}
+function detect(resp, web, shell) {
+  const q = web ? extrairBusca(resp) : null; if (q) return { type: "web", arg: q };
+  const c = shell ? extrairComando(resp) : null; return c ? { type: "cmd", arg: c } : null;
+}
+
+async function send() {
+  let text = input.value.trim();
+  if ((!text && !pending.length) || controller) return;
+  if (pendingApproval) { alert("O agente está esperando sua aprovação. Aprove ou rejeite antes de enviar outra mensagem."); return; }
+
+  // imagens: novas, ou a última (se a mensagem falar dela e ainda estiver no prazo)
+  let imgs = pending.map(p => p.b64), thumbs = pending.map(p => p.url), reused = false;
+  if (imgs.length) lastImage = { imgs, ts: Date.now() };
+  else if (text && lastImage && refereImagem(text) && (Date.now() - lastImage.ts) / 1000 <= cfg.imgTtl) { imgs = lastImage.imgs; reused = true; lastImage.ts = Date.now(); }
+  if (imgs.length) {
+    const v = imgs.length && cfg.visionModel ? cfg.visionModel : modelSel.value;
+    if (!(await getCaps(v)).includes("vision")) { alert(`O modelo "${v}" não lê imagens. Escolha outro (ou defina um modelo de visão em Configurações → Modelos).`); return; }
+  }
+  const prompt = text || "Descreva esta imagem em detalhes e comente o que for relevante.";
+
+  input.value = ""; autosize(); pending = []; renderChips();
+  let chat = current();
+  if (!chat) {
+    chat = { id: uid(), title: prompt.length > 42 ? prompt.slice(0, 42) + "…" : prompt, model: modelSel.value, created: Date.now(), updated: Date.now(), messages: [] };
+    chats.push(chat); currentId = chat.id; $("title").textContent = chat.title;
+  }
+  chat.model = modelSel.value;
+  const userMsg = { role: "user", content: prompt }; if (imgs.length) userMsg.imgs = imgs.length;
+  chat.messages.push(userMsg); chat.updated = Date.now(); persist(); renderList(); updateHeaderBtns();
+  addUser(prompt, imgs.length, reused ? null : thumbs);
+  updateMeter();
+
+  const r = addBot(); r.bubble.classList.add("cursor"); setBusy(true);
+  controller = new AbortController();
+  const st = { thinkAcc: "", tStart: null, secs: 0, tools: [], waited: false };
+  let final = "", paused = false;
+  const useAgent = agentActive() && !imgs.length;                // imagens seguem pelo chat normal
+  try {
+    if (useAgent) {
+      const out = await agentStream("/api/agent/chat", {
+        thread: chat.id, message: agentMessage(prompt),
+        history: trimmed(chat.messages.slice(0, -1)).map(m => ({ role: m.role, content: m.content })),
+        params: agentParams(chat),
+      }, r, st);
+      if (out.pending) {
+        paused = true;
+        if (out.pending.pendente) {                               // aprovação antiga: a mensagem nova não foi enviada
+          chat.messages.pop(); const rows = messagesEl.querySelectorAll(".msg.user"); rows[rows.length - 1]?.remove();
+          if (!input.value) input.value = text; autosize(); persist();
+        }
+        askApproval(out.pending, { chat, r, st, text });
+      } else final = out.final;
+    } else final = await produceAnswer(chat, r, st, prompt, imgs);
+    if (final) r.answer.innerHTML = md(final);
+  } catch (e) {
+    if (e.name !== "AbortError") r.answer.innerHTML += `<p class="err">Erro: ${esc(e.message)}</p>`;
+    else final = r.answer.textContent.trim() ? limparMarcadores(r.answer.innerText) : "";
+  } finally {
+    r.bubble.classList.remove("cursor");
+    if (!paused) {
+      if (final) { pushAssistant(chat, st, final); addActions(r, final); if (cfg.ttsAuto) speak(final, r.speakBtn); }
+      else { chat.messages.pop(); if (!input.value) input.value = text; autosize(); }   // não houve resposta: devolve o texto à caixa
+      chat.updated = Date.now(); persist(); renderList(); updateMeter(); refreshPs();
+    }
+    controller = null; setBusy(false); input.focus();
+  }
+}
+function pushAssistant(chat, st, final) {
+  const msg = { role: "assistant", content: final };
+  if (st.thinkAcc) { msg.thinking = st.thinkAcc; if (st.secs) msg.secs = st.secs; }
+  if (st.tools.length) msg.tools = st.tools;
+  chat.messages.push(msg);
+}
+
+// ───────── modo agente (deepagents + LangChain no servidor local) ─────────
+const agentActive = () => cfg.agentMode && srv.agent;
+function updateAgentBtn() {
+  const b = $("agentBtn");
+  b.setAttribute("aria-pressed", String(agentActive())); b.disabled = !srv.agent;
+  b.title = srv.agent ? "Modo agente: usa ferramentas, aprende skills e pede aprovação antes de gravar (mais lento)"
+    : "Indisponível: inicie o projeto pelo iniciar.sh / iniciar.bat (instala o deepagents)" + (srv.agentError ? " — " + srv.agentError : "");
+}
+$("agentBtn").addEventListener("click", () => { if ($("agentBtn").disabled) return; cfg.agentMode = !cfg.agentMode; saveCfg(); updateAgentBtn(); updateMeter(); syncCfgInputs(); });
+function agentParams(chat) {
+  return {
+    model: chat.model, persona: currentAgent().system, web: cfg.web && srv.search, shell: cfg.shell && srv.shell, todo: cfg.agentTodo,
+    think: (capCache[chat.model] || []).includes("thinking") ? thinkOn : null,
+    numCtx: cfg.agentNumCtx, numPredict: cfg.numPredict, temperature: cfg.temperature, keepAlive: cfg.keepAlive,
+    webMax: cfg.webMax, webChars: cfg.webChars, webRegion: cfg.webRegion, webTimeout: cfg.webTimeout,
+  };
+}
+function agentMessage(prompt) {
+  let m = prompt; const a = currentAgent();
+  if (a.lembrete) m += `\n\n[Lembrete: ${a.lembrete}]`;
+  if (cfg.dateTime) m += `\n[Data e hora atuais: ${new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}]`;
+  return m;
+}
+async function agentReset(id) { try { await api("/api/agent/reset", { thread: id }); } catch {} }
+const kindOf = n => ({ buscar_na_internet: "web", executar_comando: "cmd", salvar_skill: "skill", registrar_aprendizado: "memo",
+  read_file: "file", write_file: "file", edit_file: "file", delete: "file", ls: "file", write_todos: "todo" })[n] || "tool";
+function labelOf(n, a) {
+  a = a || {}; const f = a.file_path || a.path || "";
+  return ({ buscar_na_internet: "Pesquisando: " + (a.consulta || ""), executar_comando: "Comando: " + (a.linha || ""),
+    salvar_skill: "Skill: " + (a.nome || ""), registrar_aprendizado: "Lição: " + String(a.licao || "").slice(0, 80),
+    read_file: "Lendo " + f, write_file: "Escrevendo " + f, edit_file: "Editando " + f, delete: "Apagando " + f, ls: "Listando " + (f || "/") })[n] || n;
+}
+function argsText(n, a) {
+  a = a || {};
+  if (n === "salvar_skill") return `Nome: ${a.nome || ""}\nQuando usar: ${a.descricao || ""}\n\n${a.instrucoes || ""}`;
+  if (n === "registrar_aprendizado") return a.licao || "";
+  if (n === "write_file") return `${a.file_path || ""}\n\n${String(a.content || "").slice(0, 3000)}`;
+  if (n === "edit_file") return `${a.file_path || ""}\n\n— trocar:\n${a.old_string || ""}\n\n— por:\n${a.new_string || ""}`;
+  if (n === "buscar_na_internet") return a.consulta || "";
+  if (n === "executar_comando") return "$ " + (a.linha || "");
+  const s = JSON.stringify(a, null, 2); return s === "{}" ? "" : s;
+}
+function thinkAdd(r, st, txt) {
+  if (st.tStart === null) { st.tStart = Date.now(); ensureThink(r); r.think.open = true; r.think.classList.add("live"); r.thinkLabel.textContent = "Pensando"; if (st.thinkAcc) st.thinkAcc += "\n\n"; }
+  st.thinkAcc += txt; r.thinkBody.textContent = st.thinkAcc; r.thinkBody.scrollTop = r.thinkBody.scrollHeight;
+}
+function thinkClose(r, st) {
+  if (r.think && st.tStart !== null) {
+    st.secs += Math.max(1, Math.round((Date.now() - st.tStart) / 1000)); st.tStart = null;
+    r.thinkLabel.textContent = `Pensou por ${st.secs}s`; r.think.open = false; r.think.classList.remove("live");
+  }
+}
+function renderTodos(r, st, todos) {
+  const ic = { completed: "✓", in_progress: "▶", pending: "○" };
+  const txt = todos.map(t => `${ic[t.status] || "○"} ${t.content}`).join("\n");
+  if (!st.todoCard) { st.todoCard = addTool(r, "todo", "Plano de tarefas"); st.todoCard.d.open = true; st.todoEntry = { kind: "todo", label: "Plano de tarefas", ok: true, text: "" }; st.tools.push(st.todoEntry); }
+  const feitas = todos.filter(t => t.status === "completed").length;
+  st.todoCard.d.classList.remove("live"); st.todoCard.s.textContent = `📋 Plano de tarefas (${feitas}/${todos.length})`;
+  st.todoCard.b.textContent = txt; st.todoEntry.text = txt; st.todoEntry.label = `Plano de tarefas (${feitas}/${todos.length})`;
+}
+async function agentStream(url, body, r, st) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Token": TOKEN }, body: JSON.stringify(body), signal: controller.signal });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  if ((res.headers.get("Content-Type") || "").includes("application/json")) { const j = await res.json(); throw new Error(j.erro || "resposta inesperada do servidor"); }
+  if (cfg.waitMsgs && !st.waited) {
+    const frases = cfg.waitList.split("\n").map(x => x.trim()).filter(Boolean);
+    if (frases.length) { r.answer.innerHTML = ""; const p = el("p", "wait"); p.textContent = frases[Math.floor(Math.random() * frases.length)]; r.answer.append(p); }
+    st.waited = true;
+  }
+  st.cards = st.cards || {};
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "", acc = "", final = null, pend = null;
+  while (true) {
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!line) continue;
+      const ev = JSON.parse(line);
+      if (ev.type === "thinking") thinkAdd(r, st, ev.text);
+      else if (ev.type === "token") { thinkClose(r, st); acc += ev.text; r.answer.innerHTML = md(acc); }
+      else if (ev.type === "tool_call") {
+        thinkClose(r, st);
+        if (ev.name !== "write_todos" && !st.cards[ev.id]) {
+          acc = ""; r.answer.innerHTML = "";
+          const c = st.cards[ev.id] = addTool(r, kindOf(ev.name), labelOf(ev.name, ev.args));
+          c.argsTxt = argsText(ev.name, ev.args); c.b.textContent = c.argsTxt;
+        }
+      } else if (ev.type === "tool_result") {
+        if (ev.name === "write_todos") continue;
+        const c = st.cards[ev.id] || (st.cards[ev.id] = addTool(r, kindOf(ev.name), ev.name));
+        const txt = (c.argsTxt ? c.argsTxt + "\n\n→ " : "") + ev.text;
+        endTool(c, ev.ok, txt); st.tools.push({ kind: c.kind, label: c.label, ok: ev.ok, text: txt.slice(0, 4000) });
+      } else if (ev.type === "todos") renderTodos(r, st, ev.todos);
+      else if (ev.type === "interrupt") pend = ev;
+      else if (ev.type === "done") final = ev.text;
+      else if (ev.type === "error") throw new Error(ev.message);
+      toBottom();
+    }
+  }
+  thinkClose(r, st);
+  if (pend) return { pending: pend };
+  return { final: final || acc };
+}
+function askApproval(ev, ctx) {
+  pendingApproval = ctx;
+  const box = el("div", "approval"); ctx.r.bubble.insertBefore(box, ctx.r.answer);
+  const h = el("div", "ap-title");
+  h.textContent = ev.pendente ? "✋ Esta conversa tem uma aprovação pendente. Decida antes de enviar outra mensagem (o seu texto voltou para a caixa)." : "✋ O agente pede sua aprovação";
+  box.append(h);
+  const decisions = new Array(ev.actions.length).fill(null);
+  ev.actions.forEach((a, i) => {
+    const allowed = ev.allowed[i] || ["approve", "reject"];
+    const item = el("div", "ap-item"), t = el("div", "ap-name"), pre = el("pre", "ap-args"), ta = el("textarea", "ap-edit"), bs = el("div", "ap-btns");
+    t.textContent = (ICONES[kindOf(a.name)] || "🔧") + " " + labelOf(a.name, a.args);
+    pre.textContent = argsText(a.name, a.args); ta.hidden = true; ta.value = JSON.stringify(a.args, null, 2);
+    const mk = (txt, cls, fn) => { const b = el("button", "btn " + cls); b.type = "button"; b.textContent = txt; b.onclick = fn; bs.append(b); return b; };
+    const decide = d => {
+      decisions[i] = d; bs.innerHTML = ""; ta.disabled = true;
+      const s = el("span", "ap-done"); s.textContent = d.type === "approve" ? "✅ Aprovado" : d.type === "edit" ? "✏️ Editado e aprovado" : "❌ Rejeitado"; bs.append(s);
+      ctx.st.tools.push({ kind: "ok", label: `${labelOf(a.name, a.args)}: ${s.textContent}`, ok: d.type !== "reject", text: argsText(a.name, d.type === "edit" ? d.edited_action.args : a.args) + (d.message ? `\n\nMotivo: ${d.message}` : "") });
+      if (decisions.every(Boolean)) resumeAgent(decisions);
+    };
+    if (allowed.includes("approve")) mk("✅ Aprovar", "primary", () => decide({ type: "approve" }));
+    if (allowed.includes("edit")) {
+      const be = mk("✏️ Editar", "", () => {
+        if (ta.hidden) { ta.hidden = false; pre.hidden = true; be.textContent = "💾 Salvar edição e aprovar"; ta.focus(); return; }
+        try { decide({ type: "edit", edited_action: { name: a.name, args: JSON.parse(ta.value) } }); } catch (e) { alert("O texto editado não é um JSON válido: " + e.message); }
+      });
+    }
+    if (allowed.includes("reject")) mk("❌ Rejeitar", "danger", () => {
+      const m = prompt("Motivo (opcional). O agente vai ler isto:", ""); if (m === null) return;
+      decide({ type: "reject", message: "REJEITADO: a ação NÃO foi executada e nada foi gravado. Diga isso ao usuário, sem afirmar que fez." + (m ? " Motivo do usuário: " + m : "") });
+    });
+    item.append(t, pre, ta, bs); box.append(item);
+  });
+  toBottom();
+}
+async function resumeAgent(decisions) {
+  const p = pendingApproval; if (!p) return; pendingApproval = null;
+  controller = new AbortController(); setBusy(true); p.r.bubble.classList.add("cursor");
+  let final = "", paused = false;
+  try {
+    const out = await agentStream("/api/agent/resume", { thread: p.chat.id, decisions, params: agentParams(p.chat) }, p.r, p.st);
+    if (out.pending) { paused = true; askApproval(out.pending, p); } else final = out.final;
+    if (final) p.r.answer.innerHTML = md(final);
+  } catch (e) { if (e.name !== "AbortError") p.r.answer.innerHTML += `<p class="err">Erro: ${esc(e.message)}</p>`; }
+  finally {
+    p.r.bubble.classList.remove("cursor");
+    if (!paused) { if (final) { pushAssistant(p.chat, p.st, final); addActions(p.r, final); if (cfg.ttsAuto) speak(final, p.r.speakBtn); } p.chat.updated = Date.now(); persist(); renderList(); updateMeter(); }
+    controller = null; setBusy(false); input.focus();
+  }
+}
+
+// ───────── 🔊 voz (pingo-ptbr-edge no navegador) ─────────
+function addActions(r, text) {
+  if (r.actions) r.actions.remove();
+  const bar = el("div", "msg-actions");
+  const cp = el("button"); cp.type = "button"; cp.textContent = "📋 Copiar";
+  cp.onclick = () => navigator.clipboard.writeText(text).then(() => { cp.textContent = "✓ Copiado"; setTimeout(() => cp.textContent = "📋 Copiar", 1500); });
+  bar.append(cp);
+  if (cfg.ttsOn && srv.tts) {
+    const sp = el("button"); sp.type = "button"; sp.textContent = "🔊 Ouvir"; sp.onclick = () => speak(text, sp); bar.append(sp); r.speakBtn = sp;
+  }
+  r.bubble.append(bar); r.actions = bar;
+}
+const tts = { worker: null, ready: null, ctx: null, id: 0, sources: [], next: 0, btn: null };
+function ttsLoad() {
+  if (tts.ready) return tts.ready;
+  tts.worker = new Worker("/tts/worker.js", { type: "module" });
+  tts.ready = new Promise((ok, fail) => {
+    tts.worker.onmessage = ({ data }) => {
+      if (data.type === "ready") ok();
+      else if (data.type === "error" && !data.id) { tts.ready = null; fail(new Error(data.message)); }
+      else ttsEvent(data);
+    };
+    tts.worker.onerror = e => { tts.ready = null; fail(new Error(e.message || "falha ao carregar a voz")); };
+  });
+  tts.worker.postMessage({ type: "load" });
+  return tts.ready;
+}
+function textoParaFala(md) {
+  let t = String(md || "");
+  t = t.replace(/```[\s\S]*?```/g, m => cfg.ttsCode ? m.replace(/```\w*/g, " ") : " Trecho de código. ");
+  t = t.replace(/\[Lembrete:[^\]]*\]/g, " ")
+       .replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")      // links: só o texto
+       .replace(/https?:\/\/\S+/g, " link ")
+       .replace(/`([^`]+)`/g, "$1").replace(/^\s{0,3}#{1,6}\s*/gm, "").replace(/^\s*>\s?/gm, "")
+       .replace(/^\s*[-*+]\s+/gm, "").replace(/^\s*\|?[-:\s|]{3,}\|?\s*$/gm, "").replace(/\|/g, ", ")
+       .replace(/(\*\*|__|\*|_|~~)/g, "")
+       .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "");
+  return t.split("\n").map(x => x.trim()).filter(Boolean).map(x => /[.!?…:;,]$/.test(x) ? x : x + ".").join(" ");
+}
+function ttsStop() {
+  tts.id++;
+  tts.sources.forEach(s => { try { s.stop(); } catch {} }); tts.sources = [];
+  if (tts.btn) { tts.btn.textContent = "🔊 Ouvir"; tts.btn.classList.remove("on"); tts.btn = null; }
+}
+async function speak(text, btn) {
+  if (btn && tts.btn === btn) { ttsStop(); return; }   // clicar de novo para de falar
+  ttsStop();
+  const fala = textoParaFala(text);
+  if (!fala) return;
+  const id = tts.id;
+  if (btn) { tts.btn = btn; btn.classList.add("on"); btn.textContent = "⏳ Carregando voz"; }
+  try { await ttsLoad(); } catch (e) { if (btn) { btn.textContent = "⚠ Voz indisponível"; btn.title = e.message; btn.classList.remove("on"); tts.btn = null; } return; }
+  if (id !== tts.id) return;
+  if (btn) btn.textContent = "⏹ Parar";
+  tts.ctx = tts.ctx || new AudioContext();
+  if (tts.ctx.state === "suspended") await tts.ctx.resume();
+  tts.next = tts.ctx.currentTime + 0.05;
+  tts.worker.postMessage({ type: "speak", id, text: fala, voice: Number(cfg.ttsVoice) || 0, speed: Number(cfg.ttsSpeed) || 1 });
+}
+function ttsEvent(d) {
+  if (d.id !== tts.id) return;   // fala antiga (parada ou substituída)
+  if (d.type === "sentence") {
+    const buf = tts.ctx.createBuffer(1, d.audio.length, d.sampleRate); buf.copyToChannel(d.audio, 0);
+    const src = tts.ctx.createBufferSource(); src.buffer = buf; src.connect(tts.ctx.destination);
+    const at = Math.max(tts.next, tts.ctx.currentTime + 0.02); src.start(at); tts.next = at + buf.duration + 0.12;
+    tts.sources.push(src);
+    src.onended = () => { tts.sources = tts.sources.filter(x => x !== src); if (!tts.sources.length && tts.done === d.id) ttsStop(); };
+  } else if (d.type === "done") {
+    tts.done = d.id;
+    if (!tts.sources.length) ttsStop();
+  } else if (d.type === "error") {
+    if (tts.btn) { tts.btn.textContent = "⚠ " + d.message.slice(0, 60); tts.btn.classList.remove("on"); tts.btn = null; }
+  }
+}
+$("ttsTest").addEventListener("click", e => speak("Olá! Eu sou a voz do seu chat local. Estou rodando direto no navegador, sem internet.", e.target));
+
+// ───────── 🎤 microfone (faster-whisper no servidor local) ─────────
+const mic = { rec: null, chunks: [], t0: 0, timer: null, busy: false };
+const MIC_SVG = $("micBtn").innerHTML;
+function updateMicBtn() {
+  const b = $("micBtn");
+  b.disabled = !srv.stt && !mic.rec; b.style.display = srv.stt ? "" : "none";
+  if (!mic.rec && !mic.busy) b.title = srv.stt ? `Falar (${cfg.sttLang === "en" ? "inglês" : cfg.sttLang === "pt" ? "português" : "idioma automático"}, Whisper ${cfg.sttModel}): clique para gravar, clique de novo para transcrever`
+    : "Transcrição indisponível: inicie o projeto pelo iniciar.sh / iniciar.bat (instala o faster-whisper)";
+}
+async function micToggle() {
+  const b = $("micBtn");
+  if (mic.busy) return;
+  if (mic.rec) { mic.rec.stop(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) { alert("Não consegui acessar o microfone: " + e.message + "\nPermita o microfone para localhost no navegador."); return; }
+  ttsStop();
+  const tipo = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+  mic.rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : {}); mic.chunks = [];
+  mic.rec.ondataavailable = e => { if (e.data.size) mic.chunks.push(e.data); };
+  mic.rec.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop()); clearInterval(mic.timer);
+    const blob = new Blob(mic.chunks, { type: mic.rec.mimeType || "audio/webm" }); mic.rec = null;
+    b.classList.remove("rec");
+    if ((Date.now() - mic.t0) < 600 || blob.size < 1000) { b.innerHTML = MIC_SVG; updateMicBtn(); return; }
+    mic.busy = true; b.textContent = "⏳"; b.title = "Transcrevendo..."; b.disabled = true;
+    try {
+      const wav = await paraWav16k(blob);
+      const res = await fetch(`/api/stt?model=${encodeURIComponent(cfg.sttModel)}&lang=${encodeURIComponent(cfg.sttLang)}`, { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "audio/wav" }, body: wav });
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.erro || "falha na transcrição");
+      if (!j.text) { b.textContent = "🤷"; setTimeout(() => { b.innerHTML = MIC_SVG; }, 1500); return; }
+      input.value = (input.value.trim() ? input.value.trimEnd() + " " : "") + j.text; autosize(); input.focus();
+      b.title = `Transcrito em ${j.secs}s${j.load > 1 ? ` (incluindo ${j.load}s para carregar o modelo)` : ""} · ${j.dur}s de áudio · Whisper ${j.model}`;
+      if (cfg.sttAutoSend) $("form").requestSubmit();
+    } catch (e) { alert("Erro na transcrição: " + e.message); }
+    finally { mic.busy = false; if (b.textContent === "⏳") b.innerHTML = MIC_SVG; b.disabled = !srv.stt; }
+  };
+  mic.rec.start(250); mic.t0 = Date.now(); b.classList.add("rec");
+  const tick = () => { const s = Math.floor((Date.now() - mic.t0) / 1000); b.textContent = `⏺ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  tick(); mic.timer = setInterval(tick, 500); b.title = "Gravando... clique para parar e transcrever";
+}
+$("micBtn").addEventListener("click", micToggle);
+// Gravação do navegador (webm/opus) -> WAV 16 kHz mono 16 bits, o formato que o Whisper usa por dentro.
+async function paraWav16k(blob) {
+  const ctx = new AudioContext();
+  let dec;
+  try { dec = await ctx.decodeAudioData(await blob.arrayBuffer()); } finally { ctx.close(); }
+  const n = Math.max(1, Math.ceil(dec.duration * 16000));
+  const off = new OfflineAudioContext(1, n, 16000), src = off.createBufferSource();
+  src.buffer = dec; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2)), tag = (o, t) => [...t].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+  tag(0, "RIFF"); out.setUint32(4, 36 + pcm.length * 2, true); tag(8, "WAVEfmt "); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, 16000, true); out.setUint32(28, 32000, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); tag(36, "data"); out.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([out.buffer], { type: "audio/wav" });
+}
+function renderVozPane() {
+  $("vozStatus").innerHTML =
+    `<span class="dot ${srv.tts ? "on" : ""}"></span>Voz: <b>${srv.tts ? "pronta" : "indisponível"}</b>${srv.tts ? "" : " (falta a pasta <code>tts/</code> ao lado do servidor)"}<br>` +
+    `<span class="dot ${srv.stt ? "on" : ""}"></span>Transcrição: <b>${srv.stt ? "pronta" : "indisponível"}</b>${srv.stt ? "" : " (inicie pelo <code>iniciar.sh</code> / <code>iniciar.bat</code>, que instala o faster-whisper)"}`;
+}
+
+// ───────── menus suspensos (estilo Claude) ─────────
+const SVG_SEARCH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+let menuAberto = null;
+function closeMenu() {
+  if (!menuAberto) return;
+  menuAberto.el.remove(); menuAberto.anchor.classList.remove("open");
+  document.removeEventListener("mousedown", menuAberto.fora, true); document.removeEventListener("keydown", menuAberto.tecla, true);
+  menuAberto = null;
+}
+// Abre um menu ancorado no botão. build(menu) preenche; o menu é refeito quando algo muda (refresh).
+function openMenu(anchor, build, { align = "left", minWidth } = {}) {
+  if (menuAberto && menuAberto.anchor === anchor) { closeMenu(); return; }
+  closeMenu();
+  const m = el("div", "menu"); if (minWidth) m.style.minWidth = minWidth + "px";
+  document.body.append(m); anchor.classList.add("open");
+  const place = () => {
+    const a = anchor.getBoundingClientRect(), h = m.offsetHeight, w = m.offsetWidth;
+    const abaixo = innerHeight - a.bottom - 8, acima = a.top - 8;
+    m.style.top = (abaixo >= h || abaixo >= acima ? a.bottom + 6 : Math.max(8, a.top - h - 6)) + "px";
+    m.style.left = Math.max(8, Math.min(innerWidth - w - 8, align === "right" ? a.right - w : a.left)) + "px";
+  };
+  const refresh = () => { const st = m.scrollTop; m.innerHTML = ""; build(m, refresh); place(); m.scrollTop = st; };
+  const fora = e => { if (!m.contains(e.target) && !anchor.contains(e.target)) closeMenu(); };
+  const tecla = e => { if (e.key === "Escape") { closeMenu(); anchor.focus(); } };
+  document.addEventListener("mousedown", fora, true); document.addEventListener("keydown", tecla, true);
+  menuAberto = { el: m, anchor, fora, tecla, refresh };
+  refresh();
+  return m;
+}
+function mItem(menu, { titulo, desc, direita, ok, icone, sw, disabled, onClick, fechar = true }) {
+  const b = el("button", "mi"); b.type = "button"; b.disabled = !!disabled;
+  if (icone !== undefined) { const i = el("span", "ic"); i.innerHTML = icone; b.append(i); }
+  const tx = el("span", "tx"), t = el("span", "t"); t.textContent = titulo; tx.append(t);
+  if (desc) { const d = el("span", "d"); d.textContent = desc; tx.append(d); }
+  b.append(tx);
+  if (direita) { const r = el("span", "r"); r.textContent = direita; b.append(r); }
+  if (sw !== undefined) b.append(el("span", "sw" + (sw ? " on" : "")));
+  if (ok !== undefined) { const o = el("span", "ok"); o.textContent = ok ? "✓" : ""; b.append(o); }
+  b.onclick = () => { onClick && onClick(); if (fechar) closeMenu(); else if (menuAberto) menuAberto.refresh(); refreshComposerUI(); };
+  menu.append(b); return b;
+}
+const mSep = menu => menu.append(el("div", "sep"));
+const mHead = (menu, txt) => { const h = el("div", "mh"); h.textContent = txt; menu.append(h); };
+function setSelect(sel, v) { sel.value = v; sel.dispatchEvent(new Event("change")); }
+const fmtGB = b => b ? (b / 1e9).toFixed(1).replace(".", ",") + " GB" : "";
+function thinkSupported() { return (capCache[modelSel.value] || []).includes("thinking"); }
+function voiceMode() { return !cfg.ttsOn ? "off" : cfg.ttsAuto ? "auto" : "manual"; }
+function setVoiceMode(m) {
+  cfg.ttsOn = m !== "off"; cfg.ttsAuto = m === "auto"; saveCfg(); syncCfgInputs();
+  if (m === "off") ttsStop();
+  if (!controller && !pendingApproval) renderChat();
+  refreshComposerUI();
+}
+
+// "+" : anexar e ferramentas
+$("plusBtn").addEventListener("click", e => openMenu(e.currentTarget, menu => {
+  mItem(menu, { icone: "📎", titulo: "Adicionar imagem", desc: "Do computador. Também dá para colar (Ctrl+V) ou arrastar para a caixa", onClick: () => $("file").click() });
+  mSep(menu);
+  mItem(menu, { icone: "🌐", titulo: "Pesquisar na internet", desc: srv.search ? "O modelo pode buscar no DuckDuckGo" : "Indisponível: abra pela página do servidor local", sw: cfg.web, disabled: !srv.search, fechar: false, onClick: () => webBtn.click() });
+  mItem(menu, { icone: "🧠", titulo: "Modo agente", desc: srv.agent ? "Usa ferramentas, aprende skills, pede aprovação (mais lento)" : "Indisponível: rode o servidor com o Python do venv do chat", sw: agentActive(), disabled: !srv.agent, fechar: false, onClick: () => $("agentBtn").click() });
+  mSep(menu);
+  mItem(menu, { icone: "⚙", titulo: "Configurações", onClick: () => $("settings").click() });
+}, { minWidth: 300 }));
+
+// Persona (como o "Projeto" do Claude): busca + lista + nova
+$("ddPersona").addEventListener("click", e => openMenu(e.currentTarget, (menu, refresh) => {
+  const box = el("div", "msearch"); box.innerHTML = SVG_SEARCH; const q = el("input"); q.placeholder = "Pesquisar personas"; box.append(q); menu.append(box);
+  mSep(menu);
+  const lista = el("div"); menu.append(lista);
+  const pinta = () => {
+    lista.innerHTML = ""; const f = q.value.trim().toLowerCase();
+    const achadas = cfg.agents.filter(a => !f || a.nome.toLowerCase().includes(f));
+    achadas.forEach(a => mItem(lista, { icone: "🎭", titulo: a.nome, desc: (a.modelo ? "Modelo fixo: " + a.modelo : ""), ok: a.id === currentAgent().id, onClick: () => setSelect($("agent"), a.id) }));
+    if (!achadas.length) { const h = el("div", "mh"); h.textContent = "Nenhuma persona com esse nome"; lista.append(h); }
+  };
+  q.addEventListener("input", pinta); pinta();
+  mSep(menu);
+  mItem(menu, { icone: "＋", titulo: "Nova persona / editar", desc: "Abre Configurações → Agentes", onClick: () => { $("settings").click(); document.querySelector('[data-tab=agentes]')?.click(); } });
+  setTimeout(() => q.focus(), 0);
+}, { minWidth: 320 }));
+
+// Modelo + raciocínio (como "Opus 5.6 Médio")
+$("ddModel").addEventListener("click", e => openMenu(e.currentTarget, (menu, refresh) => {
+  const lista = window._models || [];
+  if (!lista.length) mHead(menu, "Nenhum modelo encontrado no Ollama");
+  lista.forEach(m => {
+    const caps = capCache[m.name], d = m.details || {};
+    const extras = [d.parameter_size, fmtGB(m.size), psLoaded.has(m.name) ? "● carregado" : ""].filter(Boolean).join(" · ");
+    const tags = caps ? [caps.includes("vision") && "vê imagens", caps.includes("thinking") && "pensa", caps.includes("tools") && "ferramentas"].filter(Boolean).join(", ") : "";
+    mItem(menu, { titulo: m.name, desc: [extras, tags].filter(Boolean).join(" — "), ok: m.name === modelSel.value, onClick: () => setSelect(modelSel, m.name) });
+    if (!caps) getCaps(m.name).then(() => menuAberto && menuAberto.anchor.id === "ddModel" && menuAberto.refresh());
+  });
+  mSep(menu);
+  const pode = thinkSupported();
+  mItem(menu, { titulo: "Pensar", desc: pode ? "Raciocina antes de responder (mais lento, às vezes melhor)" : "Este modelo não tem modo de raciocínio", direita: pode ? (thinkOn ? "Ligado" : "Desligado") : "—", sw: pode ? thinkOn : false, disabled: !pode, fechar: false, onClick: () => thinkBtn.click() });
+  mSep(menu);
+  mItem(menu, { titulo: "Gerenciar modelos", desc: "Ver carregados, descarregar, modelo para imagens", direita: "›", onClick: () => { $("settings").click(); document.querySelector('[data-tab=modelos]')?.click(); } });
+}, { align: "right", minWidth: 340 }));
+
+// Leitura em voz (como "Manual / Automático")
+$("ddVoice").addEventListener("click", e => openMenu(e.currentTarget, menu => {
+  mHead(menu, "Leitura das respostas em voz");
+  const m = voiceMode(), semVoz = !srv.tts;
+  mItem(menu, { titulo: "Manual", desc: "Clique em 🔊 Ouvir embaixo da resposta para ela ler", ok: m === "manual", disabled: semVoz, onClick: () => setVoiceMode("manual") });
+  mItem(menu, { titulo: "Automática", desc: "Toda resposta é lida em voz assim que termina de ser gerada", ok: m === "auto", disabled: semVoz, onClick: () => setVoiceMode("auto") });
+  mItem(menu, { titulo: "Desligada", desc: "Sem voz e sem o botão 🔊", ok: m === "off", onClick: () => setVoiceMode("off") });
+  mSep(menu);
+  mItem(menu, { titulo: "Voz e velocidade", desc: (Number(cfg.ttsVoice) ? "Masculina" : "Feminina") + " · velocidade " + cfg.ttsSpeed, direita: "›", onClick: () => { $("settings").click(); document.querySelector('[data-tab=voz]')?.click(); } });
+  if (semVoz) { mSep(menu); mHead(menu, "⚠ Voz indisponível: falta a pasta tts/ ou a página não foi aberta pelo servidor local"); }
+}, { align: "right", minWidth: 320 }));
+
+// Atualiza rótulos e "pílulas" de ferramentas ativas
+function refreshComposerUI() {
+  const a = currentAgent(); $("ddPersonaLbl").textContent = a ? a.nome : "Persona";
+  $("ddModelLbl").textContent = modelSel.value || "modelo";
+  $("ddModelSub").textContent = thinkSupported() && thinkOn ? "Pensar" : "";
+  $("ddVoiceLbl").textContent = { manual: "🔊 Manual", auto: "🔊 Automática", off: "🔇 Sem voz" }[voiceMode()];
+  $("ddVoice").hidden = !srv.tts && voiceMode() !== "off";
+  const box = $("activePills"); box.innerHTML = "";
+  const pill = (cls, txt, tip, off) => { const b = el("button", "pill " + cls); b.type = "button"; b.title = tip; b.innerHTML = `${esc(txt)} <span class="x">×</span>`; b.onclick = off; box.append(b); };
+  if (cfg.web && srv.search) pill("net", "🌐 Internet", "Pesquisa na internet ligada. Clique para desligar", () => webBtn.click());
+  if (agentActive()) pill("agent", "🧠 Agente", "Modo agente ligado. Clique para desligar", () => $("agentBtn").click());
+  if (thinkSupported() && thinkOn) pill("think", "◔ Pensar", "Raciocínio ligado. Clique para desligar", () => thinkBtn.click());
+  $("send").disabled = sendBtn.type !== "button" && !input.value.trim() && !pending.length;   // "button" = gerando (vira Parar)
+}
+// As funções que já existiam continuam iguais; depois de cada uma, os menus se atualizam.
+for (const nome of ["updateWebBtn", "updateAgentBtn", "updateThinkBtn", "fillAgentSelect", "refreshPs", "loadModels", "renderChips", "setBusy", "checkServer"]) {
+  const orig = window[nome];
+  window[nome] = function (...args) { const r = orig.apply(this, args); Promise.resolve(r).then(refreshComposerUI, refreshComposerUI); return r; };
+}
+modelSel.addEventListener("change", refreshComposerUI);
+$("agent").addEventListener("change", refreshComposerUI);
+input.addEventListener("input", refreshComposerUI);
+addEventListener("resize", closeMenu);
+
+// ───────── painel de skills e memória ─────────
+async function renderAgentPane() {
+  $("agStatus").innerHTML = srv.agent
+    ? `<span class="dot on"></span>Modo agente <b>pronto</b>. Pasta do agente: <code>${esc(srv.agentDir)}</code>`
+    : `<span class="dot"></span><b>Modo agente indisponível.</b> Inicie o projeto pelo <code>iniciar.sh</code> / <code>iniciar.bat</code>, que instala o deepagents.${srv.agentError ? `<br><small>${esc(srv.agentError)}</small>` : ""}`;
+  const list = $("skList"); list.innerHTML = "";
+  if (!srv.agent) return;
+  try {
+    const j = await api("/api/agent/skills", {});
+    if (!j.skills.length) list.innerHTML = `<p class="hint">Nenhuma skill ainda. Peça no chat (com 🧠 ligado): "aprenda a fazer X", ou crie uma aqui.</p>`;
+    j.skills.forEach(sk => {
+      const row = el("div", "mrow"), nm = el("span", "n");
+      nm.innerHTML = `🧠 <b>${esc(sk.nome)}</b> <small style="color:var(--muted)">— ${esc(sk.descricao)} · ${esc(sk.alterada)}</small>`;
+      const ab = el("button", "btn"); ab.textContent = "Abrir"; ab.onclick = () => openSkill(sk.nome);
+      const ap = el("button", "btn danger"); ap.textContent = "Apagar";
+      ap.onclick = async () => { if (!confirm(`Apagar a skill "${sk.nome}"? Isso não pode ser desfeito.`)) return; await api("/api/agent/skill", { acao: "apagar", nome: sk.nome }); renderAgentPane(); };
+      row.append(nm, ab, ap); list.append(row);
+    });
+    $("memBody").value = (await api("/api/agent/memoria", { acao: "ler" })).conteudo;
+  } catch (e) { list.innerHTML = `<p class="err">Erro ao falar com o servidor: ${esc(e.message)}</p>`; }
+}
+async function openSkill(nome) {
+  const j = await api("/api/agent/skill", { acao: "ler", nome });
+  $("skName").value = nome; $("skBody").value = j.conteudo; $("skEditor").hidden = false; $("skBody").focus();
+}
+$("skRefresh").addEventListener("click", () => checkServer().then(renderAgentPane));
+$("skNew").addEventListener("click", () => {
+  $("skName").value = ""; $("skBody").value = "---\nname: minha-skill\ndescription: Quando usar esta skill (o agente lê isto para decidir)\n---\n\n# Passo a passo\n1. ...\n2. ...\n";
+  $("skEditor").hidden = false; $("skName").focus();
+});
+$("skCancel").addEventListener("click", () => { $("skEditor").hidden = true; });
+$("skSave").addEventListener("click", async () => {
+  const corpo = $("skBody").value, nome = $("skName").value.trim() || (corpo.match(/^name:\s*(.+)$/m) || [])[1] || "";
+  if (!nome.trim()) return alert("Dê um nome para a skill.");
+  const j = await api("/api/agent/skill", { acao: "salvar", nome, conteudo: corpo });
+  if (!j.ok) return alert("Não consegui salvar: " + (j.erro || ""));
+  $("skEditor").hidden = true; renderAgentPane();
+});
+$("memSave").addEventListener("click", async () => { await api("/api/agent/memoria", { acao: "salvar", conteudo: $("memBody").value }); alert("Memória salva."); });
+
+// ───────── configurações (janela) ─────────
+function syncCfgInputs() {
+  document.querySelectorAll("[data-cfg]").forEach(i => { const v = cfg[i.dataset.cfg]; if (i.type === "checkbox") i.checked = !!v; else i.value = v; });
+  $("waitList").value = cfg.waitList;
+}
+document.querySelectorAll("[data-cfg]").forEach(i => i.addEventListener("change", () => {
+  const k = i.dataset.cfg;
+  cfg[k] = i.type === "checkbox" ? i.checked : i.type === "number" ? (i.value.trim() === "" || isNaN(Number(i.value)) ? DEFAULT_CFG[k] : Number(i.value)) : i.value;
+  saveCfg(); updateWebBtn(); updateAgentBtn(); updateMicBtn(); updateMeter();
+  if (k === "ttsOn") renderChat();
+  refreshComposerUI();
+}));
+$("waitList").addEventListener("change", e => { cfg.waitList = e.target.value; saveCfg(); });
+
+function agentFill() {
+  const a = currentAgentEdit();
+  $("agSel").innerHTML = cfg.agents.map(x => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join("");
+  $("agSel").value = a.id;
+  $("agNome").value = a.nome; $("agSystem").value = a.system; $("agLembrete").value = a.lembrete || "";
+  const mo = $("agModelo"); mo.innerHTML = `<option value="">Usar o selecionado</option>` + (window._installed || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  mo.value = a.modelo || "";
+}
+let editId = null;
+function currentAgentEdit() { return cfg.agents.find(a => a.id === editId) || currentAgent(); }
+$("agSel").addEventListener("change", e => { editId = e.target.value; agentFill(); });
+[["agNome", "nome"], ["agSystem", "system"], ["agLembrete", "lembrete"], ["agModelo", "modelo"]].forEach(([id, k]) => $(id).addEventListener("change", e => {
+  const a = currentAgentEdit(); a[k] = e.target.value; saveCfg(); fillAgentSelect(); agentFill(); if (a.id === cfg.agentId) { applyAgentModel(); updateMeter(); }
+}));
+$("agNew").addEventListener("click", () => {
+  const a = { id: uid(), nome: "Novo agente", modelo: "", system: "Responda sempre em português do Brasil.", lembrete: "Responda sempre em português do Brasil." };
+  cfg.agents.push(a); editId = a.id; saveCfg(); fillAgentSelect(); agentFill();
+});
+$("agDel").addEventListener("click", () => {
+  if (cfg.agents.length <= 1) return alert("Precisa existir pelo menos um agente.");
+  const a = currentAgentEdit(); if (!confirm(`Excluir o agente "${a.nome}"?`)) return;
+  cfg.agents = cfg.agents.filter(x => x.id !== a.id); if (cfg.agentId === a.id) cfg.agentId = cfg.agents[0].id;
+  editId = cfg.agentId; saveCfg(); fillAgentSelect(); agentFill(); updateMeter();
+});
+$("agReset").addEventListener("click", () => {
+  if (!confirm("Restaurar os agentes padrão? Os seus agentes personalizados serão apagados.")) return;
+  cfg.agents = clone(DEFAULT_AGENTS); cfg.agentId = "padrao"; editId = "padrao"; saveCfg(); fillAgentSelect(); agentFill(); updateMeter();
+});
+
+async function renderModelsPane() {
+  await refreshPs();
+  const box = $("mlist"); box.innerHTML = "";
+  const info = Object.fromEntries((window._ps || []).map(m => [m.name, m]));
+  (window._installed || []).forEach(n => {
+    const row = el("div", "mrow"), on = psLoaded.has(n);
+    const gb = on ? ` — ${((info[n]?.size || 0) / 1073741824).toFixed(1)} GB na memória` : "";
+    const nm = el("span", "n"); nm.innerHTML = `${on ? "🟢" : "⚪"} ${esc(n)}<small style="color:var(--muted)">${gb}</small>`; row.append(nm);
+    if (on) { const b = el("button", "btn"); b.textContent = "Descarregar"; b.onclick = async () => { await fetch(OLLAMA + "/api/generate", { method: "POST", body: JSON.stringify({ model: n, keep_alive: 0 }) }); setTimeout(renderModelsPane, 600); }; row.append(b); }
+    box.append(row);
+  });
+  const vs = $("visionSel"); vs.innerHTML = `<option value="">Mesmo do chat</option>` + (window._installed || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); vs.value = cfg.visionModel;
+}
+$("visionSel").addEventListener("change", e => { cfg.visionModel = e.target.value; saveCfg(); });
+$("psRefresh").addEventListener("click", renderModelsPane);
+
+function openSettings(tab) {
+  editId = cfg.agentId; syncCfgInputs(); agentFill(); renderSrvStatus(); updateCtxPane();
+  showTab(tab || "agentes"); $("dlg").showModal();
+}
+function showTab(name) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll(".pane").forEach(p => p.hidden = p.dataset.pane !== name);
+  if (name === "modelos") renderModelsPane();
+  if (name === "internet") checkServer();
+  if (name === "historico") updateCtxPane();
+  if (name === "agente") checkServer().then(renderAgentPane);
+  if (name === "voz") checkServer().then(renderVozPane);
+}
+$("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
+$("settings").addEventListener("click", () => openSettings());
+$("meter").addEventListener("click", () => openSettings("historico"));
+$("dlgClose").addEventListener("click", () => $("dlg").close());
+$("dlg").addEventListener("click", e => { if (e.target === $("dlg")) $("dlg").close(); });
+$("stClear").addEventListener("click", () => { clearHistory(); updateCtxPane(); });
+$("stDelete").addEventListener("click", () => { const c = current(); if (c) { removeChat(c.id); updateCtxPane(); } });
+$("stAll").addEventListener("click", () => { deleteAll(); updateCtxPane(); });
+
+// ───────── eventos ─────────
+$("form").addEventListener("submit", e => { e.preventDefault(); send(); });
+sendBtn.addEventListener("click", () => { if (controller) controller.abort(); });
+input.addEventListener("input", autosize);
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$("new").addEventListener("click", newChat);
+$("search").addEventListener("input", renderList);
+$("toggleSide").addEventListener("click", () => $("side").classList.toggle("open"));
+$("hClear").addEventListener("click", clearHistory);
+$("hDelete").addEventListener("click", () => { const c = current(); if (c) removeChat(c.id); });
+$("hExport").addEventListener("click", exportChat);
+
+// ───────── início ─────────
+if (!current()) currentId = null;
+fillAgentSelect(); updateWebBtn(); updateAgentBtn(); syncCfgInputs();
+renderChat(); renderList();
+loadModels().then(applyAgentModel);
+checkServer();
+</script>
+</body>
+</html>

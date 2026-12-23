@@ -1,0 +1,15 @@
+# Ambiente Python (se você criar um dentro do projeto)
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Dados pessoais do modo agente: skills e memória que o SEU agente aprendeu.
+# Ficam só no seu computador. Para versionar as suas skills, remova esta linha.
+agente/
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

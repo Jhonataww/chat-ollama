@@ -1,0 +1,3 @@
+# Instalação mínima: só chat + pesquisa na internet (sem modo agente e sem 🎤).
+# Use com:  ./iniciar.sh --minimo   (ou  iniciar.bat --minimo)
+ddgs>=9.16
