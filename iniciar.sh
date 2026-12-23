@@ -2,8 +2,9 @@
 # ─────────────────────────────────────────────────────────────────────────────
 #  chat-ollama: inicia o projeto (Linux e macOS)
 #
-#  Uso:   ./iniciar.sh                       chat completo (agente, voz, microfone)
+#  Uso:   ./iniciar.sh                       chat completo (agente, voz, microfone, imagens)
 #         ./iniciar.sh --minimo              só chat + internet (instalação leve)
+#         ./iniciar.sh --sem-imagem          tudo, menos o gerador de imagens (~1,2 GB a menos)
 #         ./iniciar.sh --porta 8010          outra porta
 #         ./iniciar.sh --permitir-comandos   libera nmap/dig/ping... (com aprovação)
 #         ./iniciar.sh --atualizar           atualiza as bibliotecas Python
@@ -22,6 +23,7 @@ REQ="$PASTA/requirements.txt"
 PORTA=8000
 ABRIR=1
 ATUALIZAR=0
+IMAGEM=1
 ARGS=()
 
 verde() { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -31,7 +33,8 @@ passo() { printf '\033[1m▸ %s\033[0m\n' "$*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --minimo) REQ="$PASTA/requirements-minimo.txt" ;;
+    --minimo) REQ="$PASTA/requirements-minimo.txt"; IMAGEM=0 ;;
+    --sem-imagem) IMAGEM=0 ;;
     --atualizar) ATUALIZAR=1 ;;
     --sem-navegador) ABRIR=0 ;;
     --porta) PORTA="${2:?informe o número da porta}"; ARGS+=("--porta" "$2"); shift ;;
@@ -112,6 +115,27 @@ if [ "$ATUALIZAR" = 1 ] || [ ! -f "$CARIMBO" ] || [ "$(cat "$CARIMBO")" != "$HAS
   echo "$HASH" > "$CARIMBO"
 else
   echo "  Dependências já instaladas ($VENV)"
+fi
+
+# 3b) Gerador de imagens (torch só CPU + diffusers). Se falhar, o resto do chat funciona igual.
+if [ "$IMAGEM" = 1 ]; then
+  REQ_IMG="$PASTA/requirements-imagem.txt"
+  CARIMBO_IMG="$VENV/.chat-ollama-imagem.sha"
+  HASH_IMG="$("$VPY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$REQ_IMG")"
+  if [ "$ATUALIZAR" = 1 ] || [ ! -f "$CARIMBO_IMG" ] || [ "$(cat "$CARIMBO_IMG")" != "$HASH_IMG" ]; then
+    echo "  Instalando o gerador de imagens (torch + diffusers, ~1,2 GB; só na primeira vez)..."
+    ok=1
+    if ! "$VPY" -c 'import torch' >/dev/null 2>&1; then
+      if [ "$(uname -s)" = Linux ]; then   # versão só CPU: ~200 MB em vez de ~3 GB da versão com CUDA
+        "$VPY" -m pip install torch --index-url https://download.pytorch.org/whl/cpu || ok=0
+      else
+        "$VPY" -m pip install torch || ok=0
+      fi
+    fi
+    [ "$ok" = 1 ] && { "$VPY" -m pip install -r "$REQ_IMG" || ok=0; }
+    if [ "$ok" = 1 ]; then echo "$HASH_IMG" > "$CARIMBO_IMG"
+    else amarelo "  Não consegui instalar o gerador de imagens. O chat funciona sem ele (tente de novo com --atualizar)."; fi
+  fi
 fi
 
 # 4) Abrir o navegador quando o servidor responder

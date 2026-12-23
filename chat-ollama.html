@@ -146,6 +146,13 @@
   .pill.agent { color: var(--agent-border); border-color: var(--agent-border); background: var(--agent-bg); }
   .pill.think { color: var(--think-border); border-color: var(--think-border); background: var(--think-bg); }
   .pill .x { opacity: .7; font-size: 13px; line-height: 1; }
+  .pill.img { color: #c0569a; border-color: #c0569a; background: rgba(192, 86, 154, .09); }
+  .genimg { margin: 4px 0 2px; }
+  .genimg img { display: block; max-width: min(100%, 512px); border-radius: 12px; border: 1px solid var(--border); cursor: zoom-in; }
+  .genimg figcaption { font-size: 12.5px; color: var(--muted); margin-top: 6px; max-width: 512px; }
+  .genwait { font-size: 14px; color: var(--muted); }
+  .genbar { height: 6px; max-width: 360px; background: var(--hover); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .genbar > div { height: 100%; width: 0; background: #c0569a; transition: width .4s; }
   #send:disabled { opacity: .35; cursor: default; }
   .below { max-width: 780px; margin: 6px auto 0; display: flex; align-items: center; gap: 4px; padding: 0 4px; }
   .below .sp { flex: 1; }
@@ -286,6 +293,7 @@
       <button data-tab="internet">🌐 Internet e comandos</button>
       <button data-tab="agente">🧠 Agente e skills</button>
       <button data-tab="voz">🔊 Voz e microfone</button>
+      <button data-tab="imagens">🎨 Criar imagens</button>
       <button data-tab="historico">🧠 Histórico e contexto</button>
       <button data-tab="desempenho">⚡ Desempenho</button>
       <button data-tab="modelos">🤖 Modelos</button>
@@ -372,6 +380,18 @@
         <div class="row"><label>Modelo do Whisper<small>tiny: muito rápido, erra mais · base: equilíbrio (recomendado) · small: mais preciso, mais lento · os outros são pesados para este notebook. Cada modelo é baixado na 1ª vez que for usado</small></label><select data-cfg="sttModel"><option value="tiny">tiny (~75 MB)</option><option value="base">base (~145 MB)</option><option value="small">small (~480 MB)</option><option value="medium">medium (~1,5 GB)</option><option value="large-v3-turbo">large-v3-turbo (~1,6 GB)</option></select></div>
         <div class="row"><label>Idioma da fala<small>"Inglês" serve para treinar pronúncia: você fala em inglês e vê o que ele entendeu</small></label><select data-cfg="sttLang"><option value="pt">Português</option><option value="en">Inglês</option><option value="">Detectar sozinho</option></select></div>
         <div class="row"><label>Enviar sozinho depois de transcrever<small>Desligado: o texto vai para a caixa para você revisar</small></label><input type="checkbox" data-cfg="sttAutoSend"></div>
+      </section>
+
+      <section class="pane" data-pane="imagens" hidden>
+        <div class="status" id="imgStatus"></div>
+        <h3>🎨 Criar imagens (SD Turbo, na CPU)</h3>
+        <p class="hint">Ligue em <b>+ → Criar imagem</b> e descreva o que quer ver. Para fazer uma versão nova de uma foto (outro estilo, mesma composição), anexe a foto com o modo ligado. Tudo roda <b>neste computador</b>: o modelo (~2,5 GB) é baixado uma vez na primeira imagem. Neste notebook, cada imagem leva ~12 s (a primeira, mais ~10 s para carregar o modelo). As imagens ficam na pasta <code>imagens/</code> do projeto. Bom para paisagens, objetos, animais e estilos; fraco em texto dentro da imagem, mãos e cenas com muitos detalhes. Modelo: <a href="https://huggingface.co/stabilityai/sd-turbo" target="_blank" rel="noopener">stabilityai/sd-turbo</a> (uso pessoal e não comercial).</p>
+        <div class="row"><label>Passos<small>1 = mais rápido (o SD Turbo foi feito para isso) · 2 a 4 = um pouco mais de detalhe, mais lento</small></label><input type="number" min="1" max="4" data-cfg="imgSteps"></div>
+        <div class="row"><label>Tamanho<small>512 é o tamanho nativo do modelo. Maior fica bem mais lento e pode deformar</small></label><select data-cfg="imgSize"><option value="512">512 × 512 (recomendado)</option><option value="384">384 × 384 (mais rápido)</option><option value="512x768">512 × 768 (retrato)</option><option value="768x512">768 × 512 (paisagem)</option></select></div>
+        <div class="row"><label>Qualidade máxima<small>Usa o decodificador completo do modelo: detalhes um pouco melhores, mas ~25 s a mais por imagem. Desligado = decodificador mini (TAESD), quase igual e bem mais rápido</small></label><input type="checkbox" data-cfg="imgHQ"></div>
+        <div class="row"><label>Quanto mudar a foto enviada<small>Só para foto → imagem. 0.3 = parecida com a original · 0.55 = equilíbrio · 0.8 = muda bastante</small></label><input type="number" min="0.2" max="0.9" step="0.05" data-cfg="imgStrength"></div>
+        <div class="row"><label>Melhorar o pedido com o modelo do chat<small>O modelo do chat reescreve seu pedido em português como um prompt em inglês (o SD Turbo entende melhor). Leva alguns segundos a mais</small></label><input type="checkbox" data-cfg="imgTranslate"></div>
+        <div class="row"><label>Semente fixa<small>Vazio = imagem diferente a cada vez. Um número repete a mesma imagem para o mesmo pedido</small></label><input type="text" data-cfg="imgSeed" placeholder="aleatória"></div>
       </section>
 
       <section class="pane" data-pane="historico" hidden>
@@ -571,6 +591,7 @@ const DEFAULT_CFG = {
   agentMode: false, agentTodo: false, agentNumCtx: 0,   // 0 = igual ao do chat (evita recarregar o modelo ao alternar)
   ttsOn: true, ttsAuto: false, ttsVoice: "0", ttsSpeed: 1, ttsCode: false,
   sttModel: "base", sttLang: "pt", sttAutoSend: false,
+  imgMode: false, imgSteps: 1, imgSize: "512", imgStrength: 0.55, imgTranslate: true, imgSeed: "", imgHQ: false,
 };
 
 // ───────── armazenamento ─────────
@@ -765,8 +786,8 @@ function renderChat() {
       const r = addBot();
       if (m.thinking) fillThink(r, m.thinking, m.secs);
       (m.tools || []).forEach(t => { const x = addTool(r, t.kind, t.label); endTool(x, t.ok, t.text); });
-      r.answer.innerHTML = md(m.content);
-      addActions(r, m.content);
+      if (m.gen) { showGen(r, m.gen); addGenActions(r, m.gen); }
+      else { r.answer.innerHTML = md(m.content); addActions(r, m.content); }
     }
   }
   toBottom(); updateMeter();
@@ -893,7 +914,7 @@ async function api(path, body) {
 }
 async function checkServer() {
   const ttsAntes = srv.tts;
-  try { const j = await api("/api/status"); srv = { ok: true, search: !!j.search, shell: !!j.shell, tools: j.tools || [], agent: !!j.agent, agentError: j.agentError || "", agentDir: j.agentDir || "", tts: !!j.tts, stt: !!j.stt }; }
+  try { const j = await api("/api/status"); srv = { ok: true, search: !!j.search, shell: !!j.shell, tools: j.tools || [], agent: !!j.agent, agentError: j.agentError || "", agentDir: j.agentDir || "", tts: !!j.tts, stt: !!j.stt, image: !!j.image, imageReady: !!j.imageReady, imageLoaded: !!j.imageLoaded }; }
   catch { srv = { ok: false, search: false, shell: false, tools: [], agent: false, agentError: "servidor local não detectado", agentDir: "" }; }
   updateWebBtn(); updateAgentBtn(); updateMicBtn(); renderSrvStatus(); updateMeter();
   if (srv.tts !== ttsAntes && !controller && !pendingApproval) renderChat();   // mostra/esconde o 🔊 nas respostas já na tela
@@ -1064,11 +1085,14 @@ async function send() {
   let imgs = pending.map(p => p.b64), thumbs = pending.map(p => p.url), reused = false;
   if (imgs.length) lastImage = { imgs, ts: Date.now() };
   else if (text && lastImage && refereImagem(text) && (Date.now() - lastImage.ts) / 1000 <= cfg.imgTtl) { imgs = lastImage.imgs; reused = true; lastImage.ts = Date.now(); }
-  if (imgs.length) {
+  const modoImagem = imgActive();
+  if (modoImagem && imgs.length > 1) { alert("No modo criar imagem, anexe só uma foto."); return; }
+  if (imgs.length && !modoImagem) {
     const v = imgs.length && cfg.visionModel ? cfg.visionModel : modelSel.value;
     if (!(await getCaps(v)).includes("vision")) { alert(`O modelo "${v}" não lê imagens. Escolha outro (ou defina um modelo de visão em Configurações → Modelos).`); return; }
   }
-  const prompt = text || "Descreva esta imagem em detalhes e comente o que for relevante.";
+  const prompt = text || (modoImagem ? (imgs.length ? "a mesma imagem em estilo de pintura digital" : "") : "Descreva esta imagem em detalhes e comente o que for relevante.");
+  if (!prompt) return;
 
   input.value = ""; autosize(); pending = []; renderChips();
   let chat = current();
@@ -1086,9 +1110,12 @@ async function send() {
   controller = new AbortController();
   const st = { thinkAcc: "", tStart: null, secs: 0, tools: [], waited: false };
   let final = "", paused = false;
-  const useAgent = agentActive() && !imgs.length;                // imagens seguem pelo chat normal
+  const useAgent = agentActive() && !imgs.length && !modoImagem;  // imagens seguem pelo chat normal
   try {
-    if (useAgent) {
+    if (modoImagem) {
+      const gen = await produceImage(chat, r, prompt, imgs[0] || "");
+      st.gen = gen; final = genTexto(gen);
+    } else if (useAgent) {
       const out = await agentStream("/api/agent/chat", {
         thread: chat.id, message: agentMessage(prompt),
         history: trimmed(chat.messages.slice(0, -1), chat.inicio).map(m => ({ role: m.role, content: m.content })),
@@ -1103,14 +1130,15 @@ async function send() {
         askApproval(out.pending, { chat, r, st, text });
       } else final = out.final;
     } else final = await produceAnswer(chat, r, st, prompt, imgs);
-    if (final) r.answer.innerHTML = md(final);
+    if (final && !st.gen) r.answer.innerHTML = md(final);
   } catch (e) {
     if (e.name !== "AbortError") r.answer.innerHTML += `<p class="err">Erro: ${esc(e.message)}</p>`;
     else final = r.answer.textContent.trim() ? limparMarcadores(r.answer.innerText) : "";
   } finally {
     r.bubble.classList.remove("cursor");
     if (!paused) {
-      if (final) { pushAssistant(chat, st, final); addActions(r, final); if (cfg.ttsAuto) speak(final, r.speakBtn); }
+      if (final && st.gen) { pushAssistant(chat, st, final); addGenActions(r, st.gen); }
+      else if (final) { pushAssistant(chat, st, final); addActions(r, final); if (cfg.ttsAuto) speak(final, r.speakBtn); }
       else { chat.messages.pop(); if (!input.value) input.value = text; autosize(); }   // não houve resposta: devolve o texto à caixa
       chat.updated = Date.now(); persist(); renderList(); updateMeter(); refreshPs();
     }
@@ -1121,8 +1149,125 @@ function pushAssistant(chat, st, final) {
   const msg = { role: "assistant", content: final };
   if (st.thinkAcc) { msg.thinking = st.thinkAcc; if (st.secs) msg.secs = st.secs; }
   if (st.tools.length) msg.tools = st.tools;
-  if (st.pre && st.pre.length) msg.pre = st.pre.slice();     // pedido de busca + resultados: reenviados iguais depois (cache)
+  if (st.pre && st.pre.length) msg.pre = st.pre.slice();
+  if (st.gen) msg.gen = st.gen;                               // imagem criada: a tela mostra a figura, o modelo lê o texto     // pedido de busca + resultados: reenviados iguais depois (cache)
   chat.messages.push(msg);
+}
+
+// ───────── criar imagens (SD Turbo no servidor local) ─────────
+const imgActive = () => cfg.imgMode && srv.image;
+function setImgMode(on) {
+  cfg.imgMode = !!on; saveCfg();
+  if (on && cfg.agentMode) { cfg.agentMode = false; saveCfg(); updateAgentBtn(); }   // os dois juntos não fazem sentido
+  refreshComposerUI(); updateMeter();
+}
+const IMG_SYS = `You write prompts for the Stable Diffusion image model (SD Turbo).
+Turn the user's request (it may be in Portuguese) into ONE English prompt: a comma-separated visual description with the subject, important details, setting, style, lighting and 2-3 quality words (e.g. "highly detailed", "sharp focus").
+Rules: max 45 words; describe only what should be SEEN; no text, letters or logos unless asked; never refuse; output ONLY the prompt, no quotes, no explanations.`;
+function genTexto(g) { return `🎨 Imagem criada${g.base ? " a partir da sua foto" : ""} (${g.secs}s). Prompt usado: ${g.prompt}`; }
+function ultimoPromptImagem(chat) {
+  for (let i = chat.messages.length - 1; i >= 0; i--) if (chat.messages[i].gen) return chat.messages[i].gen.prompt;
+  return "";
+}
+async function melhorarPedido(chat, pedido, foto) {
+  const anterior = ultimoPromptImagem(chat);
+  let txt = `Request: ${pedido}`;
+  if (anterior) txt = `Previous image prompt: ${anterior}\nIf the new request only changes the previous image (e.g. "now in blue", "add a hat"), rewrite the previous prompt with that change. Otherwise ignore it.\n\n` + txt;
+  if (foto) txt = `The user attached a photo (shown) and wants a NEW version of it. Describe the photo's main subject and composition briefly, in the style the user asks for.\n\n` + txt;
+  const caps = await getCaps(chat.model), msg = { role: "user", content: txt };
+  if (foto && caps.includes("vision")) msg.images = [foto];
+  const body = { model: chat.model, messages: [{ role: "system", content: IMG_SYS }, msg], stream: false, keep_alive: cfg.keepAlive,
+                 options: { num_ctx: cfg.numCtx, num_predict: 120, temperature: 0.6 } };
+  if (caps.includes("thinking")) body.think = false;
+  const r = await fetch(OLLAMA + "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller?.signal });
+  if (!r.ok) throw new Error("Ollama respondeu HTTP " + r.status);
+  const j = await r.json();
+  return (j.message?.content || "").replace(/^\s*(prompt\s*:)?\s*["'`]*|["'`]*\s*$/gi, "").replace(/\s+/g, " ").trim().slice(0, 600);
+}
+function reduzFoto(b64, lado = 768) {             // foto grande → no máximo 768 px (o modelo usa 512–768; o envio fica leve)
+  return new Promise((ok) => {
+    const img = new Image();
+    img.onload = () => {
+      const f = Math.min(1, lado / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * f); c.height = Math.round(img.height * f);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      ok(c.toDataURL("image/jpeg", 0.92).split(",")[1]);
+    };
+    img.onerror = () => ok(b64);
+    img.src = "data:image/*;base64," + b64;
+  });
+}
+async function produceImage(chat, r, pedido, foto) {
+  r.answer.innerHTML = "";
+  const aviso = el("div", "genwait"), barra = el("div", "genbar"), cheio = el("div");
+  barra.append(cheio); r.answer.append(aviso, barra);
+  const t0 = Date.now(); let texto = "";
+  const pinta = () => { aviso.textContent = texto + `  · ${Math.round((Date.now() - t0) / 1000)}s`; };
+  const diz = (t, frac) => { texto = t; pinta(); if (frac != null) cheio.style.width = Math.round(frac * 100) + "%"; };
+  const relogio = setInterval(pinta, 1000);
+  try {
+  if (foto) foto = await reduzFoto(foto);
+  let prompt = pedido;
+  if (cfg.imgTranslate) {
+    diz("✍️ Escrevendo o pedido para o gerador de imagens…", 0.05);
+    const t = addTool(r, "tool", "Pedido para o gerador");
+    try { prompt = (await melhorarPedido(chat, pedido, foto)) || pedido; endTool(t, true, prompt); }
+    catch (e) { if (e.name === "AbortError") throw e; endTool(t, false, "não consegui melhorar o pedido (" + e.message + "); usando o texto original"); }
+  }
+  const [w, h] = String(cfg.imgSize || "512").split("x").map(Number);
+  const corpo = { prompt, steps: Number(cfg.imgSteps) || 1, width: w, height: h || w, seed: String(cfg.imgSeed || "").trim() || null, hq: !!cfg.imgHQ };
+  if (foto) Object.assign(corpo, { image: foto, strength: Number(cfg.imgStrength) || 0.55 });
+  diz(srv.imageLoaded ? "🎨 Gerando a imagem…" : "🎨 Preparando o gerador de imagens…", 0.1);
+    const resp = await fetch("/api/image", { method: "POST", headers: { "Content-Type": "application/json", "X-Token": TOKEN }, body: JSON.stringify(corpo), signal: controller?.signal });
+    const ct = resp.headers.get("Content-Type") || "";
+    if (!ct.includes("ndjson")) { const j = await resp.json().catch(() => ({})); throw new Error(j.erro || "HTTP " + resp.status); }
+    const rd = resp.body.getReader(), dec = new TextDecoder(); let buf = "", fim = null;
+    while (true) {
+      const { value, done } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const linha = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!linha) continue;
+        const ev = JSON.parse(linha);
+        if (ev.type === "status") diz((ev.text.startsWith("Baixando") ? "⬇️ " : "🎨 ") + ev.text, ev.progress != null ? 0.1 + ev.progress * 0.6 : null);
+        else if (ev.type === "progress") diz(`🎨 Gerando… passo ${ev.step} de ${ev.total}`, 0.75 + 0.25 * ev.step / ev.total);
+        else if (ev.type === "error") throw new Error(ev.message);
+        else if (ev.type === "image") fim = ev;
+      }
+    }
+    if (!fim) throw new Error("o servidor não devolveu a imagem");
+    srv.imageReady = srv.imageLoaded = true;
+    const gen = { url: fim.url, prompt, pedido, secs: fim.secs, seed: fim.seed, w: fim.width, h: fim.height, base: !!foto };
+    showGen(r, gen);
+    return gen;
+  } finally { clearInterval(relogio); }
+}
+function showGen(r, g) {
+  r.answer.innerHTML = "";
+  const fig = el("figure", "genimg"), img = el("img"), cap = el("figcaption");
+  img.src = g.url; img.alt = g.prompt; img.title = "Abrir em tamanho real"; img.onclick = () => window.open(g.url, "_blank");
+  img.onerror = () => { fig.innerHTML = `<p class="err">A imagem não está mais na pasta <code>imagens/</code> (${esc(g.url)}).</p>`; };
+  cap.textContent = `${g.base ? "A partir da sua foto · " : ""}${g.secs}s · ${g.w}×${g.h} · semente ${g.seed} — ${g.prompt}`;
+  fig.append(img, cap); r.answer.append(fig);
+  img.onload = () => toBottom();
+}
+function addGenActions(r, g) {
+  if (r.actions) r.actions.remove();
+  const bar = el("div", "msg-actions"), b = (txt, tip, fn) => { const x = el("button"); x.type = "button"; x.textContent = txt; x.title = tip; x.onclick = fn; bar.append(x); return x; };
+  b("⬇ Baixar", "Salvar a imagem", () => { const a = el("a"); a.href = g.url; a.download = g.url.split("/").pop(); a.click(); });
+  b("🔁 Outra versão", "Mesmo pedido, outra semente", () => { if (controller) return; setImgMode(true); input.value = g.pedido || g.prompt; send(); });
+  b("🖌 Usar como base", "Anexa esta imagem para criar uma variação (foto → imagem)", async () => {
+    const blob = await (await fetch(g.url)).blob(), rd = new FileReader();
+    rd.onload = () => { pending = [{ url: rd.result, b64: String(rd.result).split(",")[1] }]; renderChips(); setImgMode(true); input.focus(); };
+    rd.readAsDataURL(blob);
+  });
+  b("📋 Copiar prompt", "Copiar o prompt em inglês", () => navigator.clipboard.writeText(g.prompt));
+  r.bubble.append(bar); r.actions = bar;
+}
+function renderImgPane() {
+  const d = (on, txt) => `<span class="dot ${on ? "on" : ""}"></span>${txt}`;
+  $("imgStatus").innerHTML = !srv.image
+    ? d(false, "Gerador de imagens: <b>indisponível</b>. Inicie pelo <code>iniciar.sh</code> / <code>iniciar.bat</code> (sem <code>--minimo</code>), que instala o torch e o diffusers.")
+    : d(true, `Gerador de imagens: <b>${srv.imageLoaded ? "carregado na memória" : srv.imageReady ? "pronto (modelo já baixado)" : "pronto, baixa o modelo (~2,5 GB) na primeira imagem"}</b>`);
 }
 
 // ───────── modo agente (deepagents + LangChain no servidor local) ─────────
@@ -1133,7 +1278,7 @@ function updateAgentBtn() {
   b.title = srv.agent ? "Modo agente: usa ferramentas, aprende skills e pede aprovação antes de gravar (mais lento)"
     : "Indisponível: inicie o projeto pelo iniciar.sh / iniciar.bat (instala o deepagents)" + (srv.agentError ? " — " + srv.agentError : "");
 }
-$("agentBtn").addEventListener("click", () => { if ($("agentBtn").disabled) return; cfg.agentMode = !cfg.agentMode; saveCfg(); updateAgentBtn(); updateMeter(); syncCfgInputs(); });
+$("agentBtn").addEventListener("click", () => { if ($("agentBtn").disabled) return; cfg.agentMode = !cfg.agentMode; if (cfg.agentMode) cfg.imgMode = false; saveCfg(); updateAgentBtn(); updateMeter(); syncCfgInputs(); });
 function agentParams(chat) {
   return {
     model: chat.model, persona: currentAgent().system, web: cfg.web && srv.search, shell: cfg.shell && srv.shell, todo: cfg.agentTodo,
@@ -1478,6 +1623,7 @@ $("plusBtn").addEventListener("click", e => openMenu(e.currentTarget, menu => {
   mItem(menu, { icone: "📎", titulo: "Adicionar imagem", desc: "Do computador. Também dá para colar (Ctrl+V) ou arrastar para a caixa", onClick: () => $("file").click() });
   mSep(menu);
   mItem(menu, { icone: "🌐", titulo: "Pesquisar na internet", desc: srv.search ? "O modelo pode buscar no DuckDuckGo" : "Indisponível: abra pela página do servidor local", sw: cfg.web, disabled: !srv.search, fechar: false, onClick: () => webBtn.click() });
+  mItem(menu, { icone: "🎨", titulo: "Criar imagem", desc: srv.image ? (srv.imageReady ? "Descreva a imagem, ou anexe uma foto para mudar o estilo" : "Baixa o modelo (~2,5 GB) na primeira imagem") : "Indisponível: inicie pelo iniciar.sh / iniciar.bat (instala o gerador)", sw: imgActive(), disabled: !srv.image, fechar: false, onClick: () => setImgMode(!cfg.imgMode) });
   mItem(menu, { icone: "🧠", titulo: "Modo agente", desc: srv.agent ? "Usa ferramentas, aprende skills, pede aprovação (mais lento)" : "Indisponível: rode o servidor com o Python do venv do chat", sw: agentActive(), disabled: !srv.agent, fechar: false, onClick: () => $("agentBtn").click() });
   mSep(menu);
   mItem(menu, { icone: "⚙", titulo: "Configurações", onClick: () => $("settings").click() });
@@ -1540,8 +1686,10 @@ function refreshComposerUI() {
   const box = $("activePills"); box.innerHTML = "";
   const pill = (cls, txt, tip, off) => { const b = el("button", "pill " + cls); b.type = "button"; b.title = tip; b.innerHTML = `${esc(txt)} <span class="x">×</span>`; b.onclick = off; box.append(b); };
   if (cfg.web && srv.search) pill("net", "🌐 Internet", "Pesquisa na internet ligada. Clique para desligar", () => webBtn.click());
+  if (imgActive()) pill("img", "🎨 Imagem", "Modo criar imagem ligado. Clique para desligar", () => setImgMode(false));
   if (agentActive()) pill("agent", "🧠 Agente", "Modo agente ligado. Clique para desligar", () => $("agentBtn").click());
   if (thinkSupported() && thinkOn) pill("think", "◔ Pensar", "Raciocínio ligado. Clique para desligar", () => thinkBtn.click());
+  input.placeholder = imgActive() ? "Descreva a imagem que você quer… (ou anexe uma foto para mudar o estilo)" : "Escreva sua mensagem... (cole ou arraste imagens aqui)";
   $("send").disabled = sendBtn.type !== "button" && !input.value.trim() && !pending.length;   // "button" = gerando (vira Parar)
 }
 // As funções que já existiam continuam iguais; depois de cada uma, os menus se atualizam.
@@ -1665,6 +1813,7 @@ function showTab(name) {
   if (name === "historico") updateCtxPane();
   if (name === "agente") checkServer().then(renderAgentPane);
   if (name === "voz") checkServer().then(renderVozPane);
+  if (name === "imagens") checkServer().then(renderImgPane);
 }
 $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
 $("settings").addEventListener("click", () => openSettings());

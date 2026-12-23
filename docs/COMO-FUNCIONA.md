@@ -15,7 +15,8 @@ Guia para quem quer entender ou mexer no código. Para usar, o [README](../READM
                                                       ├─ /api/search  → DuckDuckGo (ddgs)
                                                       ├─ /api/exec    → comandos de rede (lista fixa)
                                                       ├─ /api/agent/* → chat_ollama_agente.py (deepagents)
-                                                      └─ /api/stt     → faster-whisper (🎤)
+                                                      ├─ /api/stt     → faster-whisper (🎤)
+                                                      └─ /api/image   → SD Turbo, diffusers (🎨)
 ```
 
 - A **página** é um arquivo só (HTML + CSS + JS, sem build e sem bibliotecas externas). Ela fala **direto com o Ollama** (`http://localhost:11434`) para conversar, listar modelos (`/api/tags`), ver capacidades (`/api/show`) e ver quais estão carregados (`/api/ps`).
@@ -69,6 +70,7 @@ As instruções vão no **fim da pergunta** (não no prompt do sistema) e ensina
 ## Voz (🔊) e microfone (🎤)
 - **Voz:** um Web Worker carrega `tts/worker.js` (pingo-ptbr-edge: fonemizador em JS e modelo em WebAssembly), gera áudio 16 kHz frase por frase, e a Web Audio API toca. Antes, `textoParaFala()` tira markdown, emojis e links.
 - **Microfone:** `MediaRecorder` (webm/opus) → `paraWav16k()` no navegador → `POST /api/stt?model=base&lang=pt` → o servidor lê o WAV com `wave` e transcreve com `WhisperModel(device="cpu", compute_type="int8")`. A conversão no navegador evita o PyAV, que na versão 19 é incompatível com o faster-whisper 1.2.1.
+- **Imagens (🎨):** com o modo ligado, a página pede ao modelo do chat um prompt em inglês (`/api/chat` com `think: false`, até 120 tokens; com foto, a foto vai junto se o modelo tem visão). Depois chama `POST /api/image`, que responde em NDJSON: `status` (download/carregando), `progress` (passos) e `image` (endereço em `/imagens/…png`). O `chat_ollama_imagem.py` usa o `AutoPipelineForText2Image` e o `AutoPipelineForImage2Image.from_pipe` (mesmos pesos, sem dobrar a RAM), com o decodificador TAESD por padrão (o VAE completo levava 25 s na CPU). A conversa guarda só o endereço e o prompt (`m.gen`), e o modelo do chat vê uma linha de texto ("Imagem criada… Prompt usado: …"). Detalhes e medições em [IMAGENS.md](IMAGENS.md).
 
 ## Segurança do servidor
 - Escuta só em `127.0.0.1`.

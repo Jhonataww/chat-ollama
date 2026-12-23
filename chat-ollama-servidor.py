@@ -4,7 +4,8 @@
 Faz o que o navegador sozinho não consegue:
   1) entregar a página e a pasta tts/ (voz pingo-ptbr-edge, que roda no navegador);
   2) oferecer BUSCA NA INTERNET (DuckDuckGo via ddgs) e EXECUÇÃO DE COMANDOS de rede;
-  3) MODO AGENTE (deepagents + LangChain) e TRANSCRIÇÃO DE VOZ (faster-whisper, tudo local).
+  3) MODO AGENTE (deepagents + LangChain) e TRANSCRIÇÃO DE VOZ (faster-whisper, tudo local);
+  4) GERAR IMAGENS (SD Turbo via diffusers, na CPU): a partir de texto ou de uma foto.
 
 Uso: o jeito fácil é o ./iniciar.sh (Linux/macOS) ou iniciar.bat (Windows), que cria o
 ambiente Python, instala as dependências (requirements.txt) e chama este arquivo. Direto:
@@ -12,7 +13,8 @@ ambiente Python, instala as dependências (requirements.txt) e chama este arquiv
     python chat-ollama-servidor.py --permitir-comandos --porta 8000
 
 Sem as bibliotecas opcionais, o que depende delas fica indisponível e o resto funciona:
-sem ddgs = sem busca; sem deepagents = sem modo agente; sem faster-whisper = sem 🎤.
+sem ddgs = sem busca; sem deepagents = sem modo agente; sem faster-whisper = sem 🎤;
+sem torch/diffusers = sem gerar imagens.
 
 Segurança (mesmas travas do bot):
   - escuta SÓ em 127.0.0.1 (ninguém da rede alcança);
@@ -39,6 +41,12 @@ try:   # modo agente (deepagents + langchain). Sem as bibliotecas, o resto do ch
 except Exception as e:  # ImportError ou erro de versão
     GerenciadorAgente = None
     AGENTE_ERRO = f"{type(e).__name__}: {e}"
+
+try:   # gerar imagens (torch + diffusers). Opcional, como o agente.
+    from chat_ollama_imagem import GeradorImagens, bibliotecas_ok as imagem_ok
+except Exception:
+    GeradorImagens = None
+    imagem_ok = lambda: False  # noqa: E731
 
 AQUI = Path(__file__).resolve().parent
 HTML = AQUI / "chat-ollama.html"
@@ -109,6 +117,10 @@ TOKEN = secrets.token_urlsafe(24)
 PORTA = 8000
 PERMITIR_COMANDOS = False
 AGENTE = None   # GerenciadorAgente, criado no main()
+IMAGENS = None  # GeradorImagens, criado no main()
+PASTA_IMAGENS = AQUI / "imagens"
+MAX_CORPO = 2_000_000          # JSON comum
+MAX_CORPO_IMAGEM = 15_000_000  # pedido de imagem → imagem (a foto vai junto, em base64)
 
 
 def ddgs_disponivel() -> bool:
@@ -282,6 +294,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "max-age=3600")
             self.end_headers()
             self.wfile.write(corpo)
+        elif caminho.startswith("/imagens/"):
+            if not self._origem_ok():
+                return self._json(403, {"erro": "origem não permitida"})
+            alvo = (PASTA_IMAGENS / caminho[len("/imagens/"):]).resolve()
+            if not alvo.is_relative_to(PASTA_IMAGENS.resolve()) or not alvo.is_file() or alvo.suffix != ".png":
+                return self._json(404, {"erro": "não encontrado"})
+            corpo = alvo.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(corpo)
         elif caminho == "/api/status":
             if not self._autorizado():
                 return self._json(403, {"erro": "não autorizado"})
@@ -296,6 +321,10 @@ class Handler(BaseHTTPRequestHandler):
                 "stt": whisper_disponivel(),
                 "sttModels": list(MODELOS_WHISPER),
                 "sttLoaded": list(_whisper),
+                "image": IMAGENS is not None,
+                "imageModel": IMAGENS.modelo if IMAGENS else "",
+                "imageReady": bool(IMAGENS and IMAGENS.baixado()),
+                "imageLoaded": bool(IMAGENS and IMAGENS.carregado()),
             })
         else:
             self._json(404, {"erro": "não encontrado"})
@@ -316,12 +345,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": ok, **dados})
         try:
             tamanho = int(self.headers.get("Content-Length") or 0)
-            dados = json.loads(self.rfile.read(min(tamanho, 2_000_000)) or b"{}")
+            limite = MAX_CORPO_IMAGEM if self.path == "/api/image" else MAX_CORPO
+            if tamanho > limite:
+                return self._json(413, {"ok": False, "erro": "pedido grande demais"})
+            dados = json.loads(self.rfile.read(tamanho) or b"{}")
         except Exception:
             return self._json(400, {"erro": "JSON inválido"})
 
         if self.path.startswith("/api/agent/"):
             return self._rota_agente(dados)
+        if self.path == "/api/image":
+            if IMAGENS is None:
+                return self._json(200, {"ok": False, "erro": "gerar imagens indisponível: falta torch/diffusers (rode o iniciar.sh / iniciar.bat)"})
+            prompt = str(dados.get("prompt", "")).strip()[:1000]
+            if not prompt:
+                return self._json(200, {"ok": False, "erro": "descreva a imagem"})
+            return self._stream(IMAGENS.gerar(
+                prompt, passos=int(dados.get("steps", 1) or 1),
+                largura=int(dados.get("width", 512) or 512), altura=int(dados.get("height", 512) or 512),
+                semente=dados.get("seed"), imagem_b64=str(dados.get("image", "") or ""), forca=float(dados.get("strength", 0.6) or 0.6),
+                qualidade_max=bool(dados.get("hq"))))
         if self.path == "/api/search":
             query = str(dados.get("query", "")).strip()[:300]
             if not query:
@@ -342,7 +385,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global PORTA, PERMITIR_COMANDOS, AGENTE, AGENTE_ERRO
+    global PORTA, PERMITIR_COMANDOS, AGENTE, AGENTE_ERRO, IMAGENS, PASTA_IMAGENS
     ap = argparse.ArgumentParser(description="Servidor local do chat-ollama.html")
     ap.add_argument("--porta", type=int, default=8000)
     ap.add_argument("--permitir-comandos", action="store_true",
@@ -350,6 +393,8 @@ def main():
     ap.add_argument("--pasta-agente", default=str(AQUI / "agente"),
                     help="pasta do modo agente (skills, memória e arquivos). Padrão: ./agente")
     ap.add_argument("--ollama", default="http://localhost:11434", help="endereço do Ollama para o modo agente")
+    ap.add_argument("--pasta-imagens", default=str(AQUI / "imagens"), help="onde salvar as imagens geradas. Padrão: ./imagens")
+    ap.add_argument("--modelo-imagem", default="stabilityai/sd-turbo", help="modelo do Hugging Face para gerar imagens")
     args = ap.parse_args()
     PORTA = args.porta
     PERMITIR_COMANDOS = args.permitir_comandos
@@ -360,6 +405,10 @@ def main():
         except Exception as e:
             AGENTE_ERRO = f"{type(e).__name__}: {e}"
 
+    PASTA_IMAGENS = Path(args.pasta_imagens)
+    if GeradorImagens is not None and imagem_ok():
+        IMAGENS = GeradorImagens(PASTA_IMAGENS, args.modelo_imagem)
+
     srv = ThreadingHTTPServer(("127.0.0.1", PORTA), Handler)
     print(f"Chat Ollama: http://localhost:{PORTA}/chat-ollama.html")
     print(f"  busca na internet : {'pronta' if ddgs_disponivel() else 'INDISPONÍVEL (falta a biblioteca ddgs)'}")
@@ -367,6 +416,10 @@ def main():
     print(f"  modo agente       : {('pronto — pasta ' + str(AGENTE.pasta)) if AGENTE else 'INDISPONÍVEL (' + AGENTE_ERRO + ')'}")
     print(f"  voz (🔊 pingo)     : {'pronta' if (PASTA_TTS / 'assets' / 'pingo_edge.wasm').exists() else 'INDISPONÍVEL (falta a pasta tts/ ao lado do servidor)'}")
     print(f"  transcrição (🎤)   : {'pronta (faster-whisper; modelo carrega na 1ª gravação)' if whisper_disponivel() else 'INDISPONÍVEL (falta faster-whisper)'}")
+    if IMAGENS:
+        print(f"  gerar imagens (🎨) : pronto ({IMAGENS.modelo}; {'modelo já baixado' if IMAGENS.baixado() else 'baixa ~2,5 GB na 1ª imagem'})")
+    else:
+        print("  gerar imagens (🎨) : INDISPONÍVEL (falta torch/diffusers; rode o iniciar.sh sem --minimo)")
     print("  Ctrl+C para parar.")
     try:
         srv.serve_forever()

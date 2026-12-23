@@ -22,6 +22,7 @@ Um chat no navegador, com cara de Claude, para conversar com **modelos de IA que
 | 🧠 | **Modo agente** | usa ferramentas, **aprende skills**, guarda lições na memória e pede sua aprovação antes de gravar ([guia](docs/MODO-AGENTE.md)) |
 | 🔊 | **Voz** | lê as respostas em português, sob demanda ou automaticamente ([guia](docs/VOZ-E-MICROFONE.md)) |
 | 🎤 | **Microfone** | transcreve o que você fala (Whisper local) ([guia](docs/VOZ-E-MICROFONE.md)) |
+| 🎨 | **Criar imagens** | descreva em português e ele gera a imagem, ou anexe uma foto para mudar o estilo. Roda na CPU, ~12 s por imagem ([guia](docs/IMAGENS.md)) |
 | ⚙ | **Configurável** | tamanho do histórico, contexto, temperatura, busca, comandos e mais |
 
 ---
@@ -53,12 +54,13 @@ cd chat-ollama
 
 Pronto: o navegador abre em **http://localhost:8000/chat-ollama.html**.
 
-Na **primeira vez**, o script cria um ambiente Python separado e instala as dependências. Isso leva alguns minutos e ocupa ~600 MB. Nas próximas vezes, ele abre na hora. Para parar, aperte **Ctrl+C** no terminal.
+Na **primeira vez**, o script cria um ambiente Python separado e instala as dependências. Isso leva alguns minutos e ocupa ~1,8 GB (o gerador de imagens é a maior parte; sem ele, use `--sem-imagem`). O modelo de imagens (~2,5 GB) só é baixado quando você criar a primeira imagem. Nas próximas vezes, ele abre na hora. Para parar, aperte **Ctrl+C** no terminal.
 
 ### Opções do iniciar
 | Comando | Para quê |
 |---|---|
-| `./iniciar.sh` | tudo: chat, internet, agente, voz e microfone |
+| `./iniciar.sh` | tudo: chat, internet, agente, voz, microfone e imagens |
+| `./iniciar.sh --sem-imagem` | tudo, menos o gerador de imagens (~1,2 GB a menos) |
 | `./iniciar.sh --minimo` | instalação leve (~30 MB): só chat e internet |
 | `./iniciar.sh --porta 8010` | outra porta (as conversas salvas ficam por porta: use sempre a mesma) |
 | `./iniciar.sh --permitir-comandos` | libera comandos de rede (nmap, dig, ping...), sempre com sua confirmação |
@@ -71,7 +73,7 @@ No Windows, as mesmas opções funcionam pelo terminal: `iniciar.bat --minimo`.
 
 ## Como usar
 
-- **＋** (dentro da caixa): adicionar imagem, ligar **🌐 Pesquisar na internet** e **🧠 Modo agente**.
+- **＋** (dentro da caixa): adicionar imagem, ligar **🌐 Pesquisar na internet**, **🎨 Criar imagem** e **🧠 Modo agente**.
 - **Pílulas** ao lado do ＋: mostram o que está ligado. O **×** desliga.
 - **Persona ˅** (embaixo, à esquerda): escolhe quem responde e como se comporta.
 - **Modelo** (embaixo, à direita): troca o modelo e liga ou desliga o **Pensar**.
@@ -98,6 +100,7 @@ O modo agente pede um modelo bom em seguir instruções: `gemma4:e4b` ou maior.
 - **A 1ª mensagem de cada conversa é a mais lenta**, porque processa o prompt da persona.
 - **🌐 e Pensar custam tempo:** ligue só quando precisar.
 - **Use um modelo menor** (`gemma4:e2b`) num notebook sem placa de vídeo.
+- **Placa de vídeo integrada AMD (Vega)?** Pelo Vulkan, o Ollama ficou ~3× mais rápido na leitura num Ryzen 7 3700U. Veja como ligar em [docs/IMAGENS.md](docs/IMAGENS.md#placa-de-vídeo-cpu-vega-ou-rx-540x).
 - Detalhes e medições em [docs/COMO-FUNCIONA.md](docs/COMO-FUNCIONA.md#desempenho-por-que-o-começo-da-conversa-nunca-muda).
 
 ## Estrutura do projeto
@@ -108,18 +111,22 @@ chat-ollama/
 ├── chat-ollama.html             ← a página (interface inteira, um arquivo só)
 ├── chat-ollama-servidor.py      ← servidor local: entrega a página, busca, agente, transcrição
 ├── chat_ollama_agente.py        ← modo agente (deepagents + LangChain)
+├── chat_ollama_imagem.py        ← criar imagens (SD Turbo via diffusers, na CPU)
 ├── requirements.txt             ← dependências Python (completo)
 ├── requirements-minimo.txt      ← dependências Python (só busca)
+├── requirements-imagem.txt      ← dependências do gerador de imagens (o torch é instalado pelo iniciar)
 ├── tts/                         ← voz pingo-ptbr-edge (roda no navegador)
 ├── docs/                        ← guias detalhados
-└── agente/                      ← criada sozinha: skills e memória do SEU agente (não vai para o git)
+├── agente/                      ← criada sozinha: skills e memória do SEU agente (não vai para o git)
+└── imagens/                     ← criada sozinha: as imagens que você gerar (não vai para o git)
 ```
 
 ## Privacidade e segurança
 - O servidor escuta **só em 127.0.0.1**: ninguém da sua rede acessa.
 - Cada execução gera um **token** aleatório, e o servidor confere **Host** e **Origin**. Assim, outros sites abertos no navegador não conseguem usar a API.
 - As conversas ficam no **localStorage** do navegador. A voz roda no navegador e o áudio do microfone vai só para o servidor local.
-- Só saem para a internet: as pesquisas (DuckDuckGo, quando você liga 🌐) e o download das bibliotecas e modelos na instalação.
+- As imagens são geradas neste computador e ficam na pasta `imagens/`. O pedido não sai da máquina.
+- Só saem para a internet: as pesquisas (DuckDuckGo, quando você liga 🌐) e o download das bibliotecas e modelos (na instalação e na primeira imagem).
 - Comandos de rede vêm **desligados**. Mesmo com `--permitir-comandos`, só funciona uma lista fixa de comandos, sem encadear, e cada um pede confirmação. Use apenas em alvos seus ou autorizados.
 - No modo agente, o agente só enxerga a pasta `agente/`, e tudo que grava pede sua aprovação.
 
@@ -129,7 +136,7 @@ chat-ollama/
 | "Não consegui falar com o Ollama" | rode `ollama serve` (ou abra o app do Ollama) e recarregue a página |
 | Lista de modelos vazia | `ollama pull gemma4:e2b` |
 | `Address already in use` | já tem um servidor na porta: feche o outro terminal ou use `--porta 8010` |
-| 🧠 / 🎤 cinza ou somem | rode pelo `iniciar.sh` sem `--minimo` |
+| 🧠 / 🎤 / 🎨 cinza ou somem | rode pelo `iniciar.sh` sem `--minimo` (e sem `--sem-imagem`, para o 🎨) |
 | `python3-venv` / `ensurepip` | Ubuntu/Debian: `sudo apt install python3-venv` |
 | Muito lento | use um modelo menor, desligue **Pensar** e diminua o contexto em ⚙ → Desempenho |
 
@@ -140,3 +147,4 @@ Mais detalhes em [docs/COMO-FUNCIONA.md](docs/COMO-FUNCIONA.md).
 - Transcrição: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) com os modelos Whisper (MIT).
 - Agente: [deepagents](https://github.com/langchain-ai/deepagents) e [LangChain](https://www.langchain.com/) (MIT).
 - Busca: [ddgs](https://github.com/deedy5/ddgs) (MIT).
+- Imagens: [SD Turbo](https://huggingface.co/stabilityai/sd-turbo), da Stability AI (licença não comercial da Stability AI: veja as condições na página do modelo), com [diffusers](https://github.com/huggingface/diffusers) (Apache-2.0) e o decodificador [TAESD](https://huggingface.co/madebyollin/taesd) (MIT).

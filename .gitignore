@@ -7,6 +7,7 @@ __pycache__/
 # Dados pessoais do modo agente: skills e memória que o SEU agente aprendeu.
 # Ficam só no seu computador. Para versionar as suas skills, remova esta linha.
 agente/
+imagens/
 
 # Sistema
 .DS_Store

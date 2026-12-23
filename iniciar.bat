@@ -2,8 +2,9 @@
 REM ───────────────────────────────────────────────────────────────────────────
 REM  chat-ollama: inicia o projeto (Windows)
 REM
-REM  Uso:   iniciar.bat                       chat completo (agente, voz, microfone)
+REM  Uso:   iniciar.bat                       chat completo (agente, voz, microfone, imagens)
 REM         iniciar.bat --minimo              so chat + internet (instalacao leve)
+REM         iniciar.bat --sem-imagem          tudo, menos o gerador de imagens
 REM         iniciar.bat --porta 8010          outra porta
 REM         iniciar.bat --atualizar           atualiza as bibliotecas Python
 REM
@@ -19,11 +20,13 @@ if defined CHAT_OLLAMA_VENV set "VENV=%CHAT_OLLAMA_VENV%"
 set "REQ=requirements.txt"
 set "PORTA=8000"
 set "ATUALIZAR=0"
+set "IMAGEM=1"
 set "ARGS="
 
 :args
 if "%~1"=="" goto fimargs
-if /i "%~1"=="--minimo" ( set "REQ=requirements-minimo.txt" & shift & goto args )
+if /i "%~1"=="--minimo" ( set "REQ=requirements-minimo.txt" & set "IMAGEM=0" & shift & goto args )
+if /i "%~1"=="--sem-imagem" ( set "IMAGEM=0" & shift & goto args )
 if /i "%~1"=="--atualizar" ( set "ATUALIZAR=1" & shift & goto args )
 if /i "%~1"=="--porta" ( set "PORTA=%~2" & set "ARGS=!ARGS! --porta %~2" & shift & shift & goto args )
 set "ARGS=!ARGS! %1"
@@ -81,6 +84,20 @@ if "!INSTALAR!"=="1" (
   copy /y "%REQ%" "%CARIMBO%" >nul
 ) else (
   echo   Dependencias ja instaladas
+)
+
+REM gerador de imagens (torch + diffusers). Se falhar, o resto do chat funciona igual.
+if "%IMAGEM%"=="1" (
+  set "CARIMBO_IMG=%VENV%\.chat-ollama-requirements-imagem.txt"
+  set "INSTALAR_IMG=0"
+  if "%ATUALIZAR%"=="1" set "INSTALAR_IMG=1"
+  fc /b "requirements-imagem.txt" "!CARIMBO_IMG!" >nul 2>nul || set "INSTALAR_IMG=1"
+  if "!INSTALAR_IMG!"=="1" (
+    echo   Instalando o gerador de imagens ^(torch + diffusers, ~1 GB; so na primeira vez^)...
+    "%VPY%" -c "import torch" >nul 2>nul || "%VPY%" -m pip install torch
+    "%VPY%" -m pip install -r requirements-imagem.txt
+    if errorlevel 1 ( echo   Nao consegui instalar o gerador de imagens. O chat funciona sem ele. ) else ( copy /y "requirements-imagem.txt" "!CARIMBO_IMG!" >nul )
+  )
 )
 
 echo ^> Iniciando o servidor (feche esta janela ou Ctrl+C para parar)
